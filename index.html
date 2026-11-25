@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/fichario.css?v=20261118a">
+<link rel="stylesheet" href="css/fichario.css?v=20261125a">
 </head>
 <body>
 <header class="top">
@@ -358,11 +358,11 @@
     <div class="field">
       <label>Cópia de segurança</label>
       <p id="bkStatus"></p>
-      <p>Um arquivo só, com todos os decks, imagens, progresso, caderno de erros, XP e tarefas. Guarde fora do aparelho. Para passar tudo para outro aparelho, faça o backup aqui e restaure lá.</p>
+      <p>Um arquivo .apkg só, com todos os decks, imagens, progresso, caderno de erros, XP e tarefas. Ele também abre no Anki, com todos os decks e o progresso. Guarde fora do aparelho. Para passar tudo para outro aparelho, faça o backup aqui e restaure lá.</p>
       <button class="primary" id="bkBtn" style="margin-top:10px">Fazer backup agora</button>
       <p class="note" id="bkNote" aria-live="polite"></p>
       <button class="secondary" id="bkRestoreBtn" style="margin-top:10px">Restaurar de um backup</button>
-      <input type="file" id="bkFile" class="filepick" accept=".zip,application/zip" tabindex="-1" aria-hidden="true">
+      <input type="file" id="bkFile" class="filepick" tabindex="-1" aria-hidden="true">
       <div class="bkrestore" id="bkRestoreBox" hidden>
         <p id="bkRestoreText"></p>
         <button class="danger" id="bkRestoreGo">Apagar o que está aqui e restaurar</button>
@@ -411,7 +411,7 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/core.js?v=20261118a"></script>
-<script src="js/app.js?v=20261118a"></script>
+<script src="js/core.js?v=20261125a"></script>
+<script src="js/app.js?v=20261125a"></script>
 </body>
 </html>

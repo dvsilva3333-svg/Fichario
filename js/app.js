@@ -1258,10 +1258,10 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // progresso, histórico, caderno de erros, XP, tarefas e ajustes.
 const BK = { blob: null, name: '', pending: null, at: 0 };
 const BK_DAYS = 7;
-function bkEncode(v, files){
-  if (v instanceof Blob) { const f = 'b/' + files.length; files.push([f, v]); return { __blob: f, type: v.type }; }
-  if (Array.isArray(v)) return v.map(x => bkEncode(x, files));
-  if (v && typeof v === 'object') { const o = {}; for (const k in v) o[k] = bkEncode(v[k], files); return o; }
+function bkEncode(v, files, pre){
+  if (v instanceof Blob) { const f = (pre || '') + 'b/' + files.length; files.push([f, v]); return { __blob: f, type: v.type }; }
+  if (Array.isArray(v)) return v.map(x => bkEncode(x, files, pre));
+  if (v && typeof v === 'object') { const o = {}; for (const k in v) o[k] = bkEncode(v[k], files, pre); return o; }
   return v;
 }
 async function bkDecode(v, zip){
@@ -1287,10 +1287,13 @@ function drawBkBanner(){
   el.hidden = true; return;   // o aviso do topo foi desligado a pedido; o lembrete fica na linha 'Fazer backup agora'
   if (show) el.querySelector('span').textContent = days < 0 ? 'Seus cards só existem neste aparelho. Faça o primeiro backup.' : 'Último backup há ' + days + ' dias. Vale fazer outro.';
 }
+// O backup é um .apkg de verdade: abre no Anki com todos os decks e o progresso, e leva junto, na
+// pasta fichario/, tudo o que só o Fichário usa (XP, tarefas, caderno de erros, ajustes), para a
+// restauração devolver o aparelho exatamente como estava.
 async function makeBackup(){
   if (BK.blob) {
     try {
-      await saveFile(BK.name, BK.blob, 'application/zip');
+      await saveFile(BK.name, BK.blob, 'application/octet-stream');
       BK.at = Date.now(); BK.blob = null; await Store.kvSet('backup', { at: BK.at });
       bkStatus(); drawBkBanner(); toast('Backup salvo. Guarde o arquivo fora do aparelho (iCloud Drive, por exemplo).');
     } catch(e) { if (!(e && e.code === 'declined')) toast('Não consegui salvar o arquivo.'); }
@@ -1298,23 +1301,43 @@ async function makeBackup(){
   }
   try {
     progress('Reunindo seus dados', 'Backup');
-    await loadScript(CDN.jszip);
+    await Promise.all([loadScript(CDN.jszip), loadScript(CDN.sql)]);
+    if (!sqlPromise) sqlPromise = window.initSqlJs();
+    const SQL = await sqlPromise;
     clearTimeout(gameTimer); await Store.kvSet('game', A.game); await Store.kvSet('focus', F);
-    const zip = new window.JSZip(), files = [];
     const [pkgs, notes, cards, media, states, kv, revlog, errors] = await Promise.all([Store.getAll('pkgs'), Store.getAll('notes'), Store.getAll('cards'), Store.getAll('media'), Store.allStates(), Store.allKv(), Store.getAll('revlog'), Store.getAll('errors')]);
-    const put = (name, v) => zip.file('data/' + name + '.json', JSON.stringify(v));
-    put('pkgs', bkEncode(pkgs, files)); put('notes', notes.map(n => { const o = Object.assign({}, n); delete o._norm; return o; })); put('cards', cards);
-    put('states', [...states.entries()]); put('kv', bkEncode(kv, files)); put('revlog', revlog); put('errors', bkEncode(errors, files));
-    const mlist = [];
-    media.forEach((m, i) => { if (!m.blob) return; const f = 'm/' + i; mlist.push({ key: m.key, pkg: m.pkg, local: !!m.local, type: m.blob.type, file: f }); zip.file(f, m.blob, { compression: 'STORE' }); });
-    put('media', mlist);
-    for (const [f, b] of files) zip.file(f, b, { compression: 'STORE' });
-    const info = gameInfo();
-    zip.file('manifest.json', JSON.stringify({ app: 'fichario', v: 1, at: Date.now(), decks: pkgs.map(p => p.name), cards: cards.length, notes: notes.length, media: mlist.length, level: info.level, xp: info.xp }));
-    progress('Compactando', 'Backup');
-    BK.blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+    if (!cards.length) throw new Error('Ainda não há cards para guardar.');
+    // parte do Anki: todos os decks num pacote só
+    const notetypes = {}, decks = {};
+    for (const p of pkgs) Object.assign(notetypes, p.notetypes);
+    for (const c of cards) if (!decks[c.did]) { const path = deckPathStr(c.pkg, c.did), p = A.pkgs.get(c.pkg); decks[c.did] = path ? path.split('::') : [p ? p.name : 'Fichário']; }
+    const ankiMedia = [], firstOf = new Map(), mfile = [];
+    media.forEach((m, i) => {
+      if (!m.blob) return;
+      const name = m.key.slice(m.pkg.length + 1);
+      if (!firstOf.has(name)) { firstOf.set(name, ankiMedia.length); mfile[i] = String(ankiMedia.length); ankiMedia.push({ name, blob: m.blob }); }
+      else mfile[i] = 'fichario/m/' + i;   // mesmo nome em outro deck: vai à parte, para não sobrescrever no Anki
+    });
+    progress('Lendo imagens e áudios', 'Backup');
+    const mediaBytes = [];
+    for (const x of ankiMedia) mediaBytes.push({ name: x.name, bytes: new Uint8Array(await x.blob.arrayBuffer()) });
+    const extra = async zip => {
+      const files = [], pre = 'fichario/';
+      const put = (name, v) => zip.file(pre + 'data/' + name + '.json', JSON.stringify(v));
+      put('pkgs', bkEncode(pkgs, files, pre)); put('notes', notes.map(n => { const o = Object.assign({}, n); delete o._norm; return o; })); put('cards', cards);
+      put('states', [...states.entries()]); put('kv', bkEncode(kv, files, pre)); put('revlog', revlog); put('errors', bkEncode(errors, files, pre));
+      const mlist = [];
+      media.forEach((m, i) => { if (!m.blob) return; mlist.push({ key: m.key, pkg: m.pkg, local: !!m.local, type: m.blob.type, file: mfile[i] }); if (mfile[i].startsWith(pre)) zip.file(mfile[i], m.blob, { compression: 'STORE' }); });
+      put('media', mlist);
+      for (const [f, b] of files) zip.file(f, b, { compression: 'STORE' });
+      const info = gameInfo();
+      zip.file(pre + 'manifest.json', JSON.stringify({ app: 'fichario', v: 2, at: Date.now(), decks: pkgs.map(p => p.name), cards: cards.length, notes: notes.length, media: mlist.length, level: info.level, xp: info.xp }));
+    };
+    const out = await C.buildApkg({ name: 'Fichário', notetypes, decks, notes, cards, states, revlog, media: mediaBytes, withProgress: true, extra },
+      { JSZip: window.JSZip, SQL }, msg => progress(msg, 'Backup'));
+    BK.blob = new Blob([out.bytes], { type: 'application/octet-stream' });
     const d = new Date();
-    BK.name = 'Fichario-backup-' + d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0') + '.zip';
+    BK.name = 'Fichario-backup-' + d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0') + '.apkg';
     progressHide(); bkStatus();
   } catch(e) { progressError('Não consegui montar o backup. ' + ((e && e.message) || '')); }
 }
@@ -1323,10 +1346,12 @@ async function readBackup(file){
     progress('Lendo o backup', 'Restaurar');
     await loadScript(CDN.jszip);
     const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
-    const mf = zip.file('manifest.json');
+    // backup novo (.apkg, dados em fichario/) ou antigo (.zip, dados na raiz)
+    const pre = zip.file('fichario/manifest.json') ? 'fichario/' : '';
+    const mf = zip.file(pre + 'manifest.json');
     const man = mf ? JSON.parse(await mf.async('string')) : null;
-    if (!man || man.app !== 'fichario') throw new Error('Este arquivo não é um backup do Fichário. Para decks do Anki, use Importar (.apkg).');
-    BK.pending = { zip, man };
+    if (!man || man.app !== 'fichario') throw new Error('Este arquivo não é um backup do Fichário. Para trazer um deck do Anki, use Importar deck.');
+    BK.pending = { zip, man, pre };
     progressHide();
     if (A.view !== 'settings') go('settings');
     $('bkRestoreBox').hidden = false;
@@ -1338,7 +1363,7 @@ async function applyBackup(){
   const b = BK.pending; if (!b) return;
   try {
     progress('Restaurando', 'Restaurar');
-    const zip = b.zip, get = async n => { const f = zip.file('data/' + n + '.json'); return f ? JSON.parse(await f.async('string')) : []; };
+    const zip = b.zip, get = async n => { const f = zip.file((b.pre || '') + 'data/' + n + '.json'); return f ? JSON.parse(await f.async('string')) : []; };
     // read everything first, so a damaged file fails before anything is erased
     const pkgs = await bkDecode(await get('pkgs'), zip), notes = await get('notes'), cards = await get('cards'), states = await get('states');
     const kv = await bkDecode(await get('kv'), zip), revlog = await get('revlog'), errors = await bkDecode(await get('errors'), zip);
@@ -2748,12 +2773,13 @@ function overlayPicker(btn, accept, label, onFile){
   inp.addEventListener('change', () => { const f = inp.files[0]; inp.value = ''; if (f) onFile(f); });
   wrap.appendChild(inp);
 }
-overlayPicker($('importBtn'), '', 'Importar deck (.apkg ou .zip)', f => importFile(f));
-overlayPicker($('importBtn2'), '', 'Importar deck (.apkg ou .zip)', f => importFile(f));
+const pickDeckOrBackup = f => /^fichario-backup/i.test(f.name) ? readBackup(f) : importFile(f);
+overlayPicker($('importBtn'), '', 'Importar deck (.apkg ou .zip)', pickDeckOrBackup);
+overlayPicker($('importBtn2'), '', 'Importar deck (.apkg ou .zip)', pickDeckOrBackup);
 overlayPicker($('reimportBtn'), '', 'Importar de novo', f => importFile(f));
-overlayPicker($('bkRestoreHome'), '.zip,application/zip', 'Restaurar de um backup', f => readBackup(f));
-overlayPicker($('bkRestoreBtn'), '.zip,application/zip', 'Restaurar de um backup', f => readBackup(f));
-$('file').addEventListener('change', () => { const f = $('file').files[0]; if (f) importFile(f); });
+overlayPicker($('bkRestoreHome'), '', 'Restaurar de um backup', f => readBackup(f));
+overlayPicker($('bkRestoreBtn'), '', 'Restaurar de um backup', f => readBackup(f));
+$('file').addEventListener('change', () => { const f = $('file').files[0]; if (f) (/^fichario-backup/i.test(f.name) ? readBackup(f) : importFile(f)); });
 // No computador: arrastar o arquivo para a janela também importa (deck .apkg/.zip ou backup do Fichário).
 let dragDepth = 0;
 const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');

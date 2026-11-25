@@ -525,6 +525,7 @@
         i++;
       }
       zip.file('media', JSON.stringify(map));
+      if (data.extra) await data.extra(zip);   // arquivos a mais dentro do pacote (o Anki ignora o que não conhece)
       prog('Fechando o arquivo');
       const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
       return { bytes, notes: keptNotes.size, cards: keptCards.size, media: i, withState, revlog: nRev };
