@@ -206,6 +206,20 @@ const AREAS = [['CM','Clínica Médica','Clínica'],['CIR','Cirurgia','Cirurgia'
 const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
+// Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
+const APP_VERSION = '1.9.0';
+const CHANGES = [
+  ['1.9.0', '26/11/2026', 'Estudo filtrado (pasta, caderno de erros, banca, tag, mais errados), lista dos cards que você mais erra e juntar pastas parecidas'],
+  ['1.8.0', '26/11/2026', 'Imagem do card abre em tela cheia com zoom'],
+  ['1.7.0', '25/11/2026', 'Backup em .apkg, que também abre no Anki'],
+  ['1.6.0', '18/11/2026', 'Editor com itálico, sublinhado, marca-texto e paletas de cores'],
+  ['1.5.0', '16/11/2026', 'Importa decks .zip (AnkiApp); desafios proporcionais; importar no Mac'],
+  ['1.4.0', '16/11/2026', 'Plano de estudo, desempenho, desafios do dia e bloco de notas'],
+  ['1.3.0', '16/11/2026', 'Backup e restauração; importar soma ao deck em vez de substituir'],
+  ['1.2.0', '16/11/2026', 'Múltipla escolha, heatmap e Foco (Pomodoro e tarefas)'],
+  ['1.1.0', '16/11/2026', 'XP, níveis, sequência de dias e visual novo'],
+  ['1.0.0', '15/11/2026', 'Primeira versão no GitHub: importar, criar e exportar .apkg']
+];
 const MOTIVOS = { conteudo:'Conteúdo', raciocinio:'Raciocínio', leitura:'Leitura', acertei:'Acertei com dúvida' };
 const PADROES = [['comando','Comando invertido (exceto, incorreta)'],['dado','Dado do enunciado ignorado'],['pressa','Li rápido e assumi o caso'],['marcacao','Marquei ou troquei a alternativa'],['outro','Outro']];
 const padraoName = k => (PADROES.find(p => p[0] === k) || [k, 'Sem tipo'])[1];
@@ -422,7 +436,12 @@ function openFolderMove(pkg, path){
     const dest = options[Number($('fmParent').value)] || [];
     const np = dest.concat(parts);
     const r = await moveFolder(pkg, path, np);
-    if (r === 'exists') { toast('Já existe uma pasta com esse nome nesse lugar.'); return; }
+    if (r === 'exists') {
+      const go_ = $('fmGo');
+      if (go_.dataset.armed !== np.join('::')) { go_.dataset.armed = np.join('::'); go_.textContent = 'Já existe: toque para juntar as duas'; return; }
+      const n = await mergeFolder(pkg, path, np);
+      closeFolderSheet(); toast(n + (n === 1 ? ' card foi' : ' cards foram') + ' para ' + np.join(' › ') + '.'); RENDER.deck({ pkg, back:true }); return;
+    }
     if (r === 'inside') { toast('Uma pasta não pode ir para dentro dela mesma.'); return; }
     closeFolderSheet();
     if (r === 'ok') { revealDeck(pkg, deckIdByPath(pkg, np)); toast('Pasta agora em: ' + np.join(' › ')); }
@@ -856,6 +875,10 @@ function countsHtml(k, cur){
   return span('n', k.n) + span('l', k.l) + span('r', k.r);
 }
 const tagList = c => (c.tags || '').split(/\s+/).filter(Boolean);
+// "Mais errados": cards que você já esqueceu 3 vezes ou mais depois de aprender.
+const LEECH_MIN = 3;
+const lapsesOf = c => { const st = A.states.get(c.id); return (st && st.l) || 0; };
+const isLeech = c => !c.susp && lapsesOf(c) >= LEECH_MIN;
 function hasTag(c, tag){ const t = norm(tag); return tagList(c).some(x => { const y = norm(x); return y === t || y.startsWith(t + '::'); }); }
 function deckPathStr(pkg, did){ const p = A.pkgs.get(pkg); return ((p && p.decks[did]) || []).join('::'); }
 function deckOptions(pkg){
@@ -1542,6 +1565,143 @@ function drawChallenges(){
   }).join('') + '</ul></div>';
 }
 
+// ---------- estudo filtrado ----------
+function tagsOfDeck(pkg){ const s = new Set(); for (const c of pkgCards(pkg)) if (!c.susp) for (const t of tagList(c)) s.add(t); return [...s].sort((x, y) => x.localeCompare(y, 'pt-BR')); }
+function openFilterStudy(pkg){
+  const prev = Object.assign({ path: '', kind: 'all', banca: '', tag: '', mode: 'due' }, A.prefs.filt || {});
+  const folders = allFolderPaths(pkg), tags = tagsOfDeck(pkg);
+  const bancas = tags.filter(t => /^banca::/i.test(t) && !/sem_banca$/i.test(t)), others = tags.filter(t => !/^banca::/i.test(t));
+  const hasErr = tags.some(t => norm(t) === 'caderno_de_erros');
+  const opt = (v, txt, cur) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(txt) + '</option>';
+  $('fsHead').textContent = 'Estudo filtrado';
+  $('fsBody').innerHTML =
+    '<label class="lbl" for="ftPath">Pasta</label><select class="inp" id="ftPath">' + opt('', 'Todo o deck', prev.path) +
+      folders.filter(f => f.length > 1).map(f => opt(f.join('::'), ' '.repeat(f.length - 2) + f[f.length - 1], prev.path)).join('') + '</select>' +
+    '<label class="lbl" for="ftKind" style="margin-top:14px">Quais cards</label><select class="inp" id="ftKind">' +
+      opt('all', 'Todos da pasta', prev.kind) + (hasErr ? opt('err', 'Caderno de erros', prev.kind) : '') + (bancas.length ? opt('banca', 'De uma banca', prev.kind) : '') +
+      opt('leech', 'Os que mais erro (' + LEECH_MIN + ' erros ou mais)', prev.kind) + (others.length ? opt('tag', 'De uma tag', prev.kind) : '') + '</select>' +
+    '<div id="ftBancaBox" hidden><label class="lbl" for="ftBanca" style="margin-top:14px">Banca</label><select class="inp" id="ftBanca">' + bancas.map(t => opt(t, t.slice(7).replace(/_/g, ' '), prev.banca)).join('') + '</select></div>' +
+    '<div id="ftTagBox" hidden><label class="lbl" for="ftTag" style="margin-top:14px">Tag</label><select class="inp" id="ftTag">' + others.map(t => opt(t, t.replace(/_/g, ' '), prev.tag)).join('') + '</select></div>' +
+    '<div class="lbl" style="margin-top:14px">Como estudar</div><div class="ftmode">' +
+      '<label><input type="radio" name="ftMode" value="due"' + (prev.mode !== 'cram' ? ' checked' : '') + '><span><b>Só o que vence hoje</b><small>Conta no agendamento, como o estudo normal</small></span></label>' +
+      '<label><input type="radio" name="ftMode" value="cram"' + (prev.mode === 'cram' ? ' checked' : '') + '><span><b>Treinar todos</b><small>Passa por todos do filtro, sem mudar as datas de revisão</small></span></label></div>' +
+    '<p class="note" id="ftCount" aria-live="polite" style="margin-top:12px"></p>' +
+    '<div class="stack"><button class="primary" id="ftGo">Começar</button><button class="textbtn" id="ftCancel" style="justify-self:center">Cancelar</button></div>';
+  $('fsheet').hidden = false;
+  const p = A.pkgs.get(pkg);
+  const read = () => {
+    const kind = $('ftKind').value, path = $('ftPath').value;
+    const tag = kind === 'err' ? 'caderno_de_erros' : kind === 'banca' ? $('ftBanca').value : kind === 'tag' ? $('ftTag').value : null;
+    return { path, kind, tag, leech: kind === 'leech', mode: document.querySelector('input[name=ftMode]:checked').value, banca: $('ftBanca').value, tagSel: $('ftTag').value };
+  };
+  const upd = () => {
+    const f = read();
+    $('ftBancaBox').hidden = f.kind !== 'banca'; $('ftTagBox').hidden = f.kind !== 'tag';
+    const pathArr = f.path ? f.path.split('::') : null;
+    const list = pkgCards(pkg).filter(c => !c.susp && inPath(c, p, pathArr) && (!f.tag || hasTag(c, f.tag)) && (!f.leech || isLeech(c)));
+    const k = countsFor(list, pkg), due = k.n + k.l + k.r;
+    $('ftCount').textContent = list.length ? list.length + (list.length === 1 ? ' card nesse filtro' : ' cards nesse filtro') + ' · ' + (due ? due + ' para hoje' : 'nenhum vence hoje') + '.' : 'Nenhum card nesse filtro.';
+    $('ftGo').disabled = !list.length || (f.mode === 'due' && !due);
+    $('ftGo').textContent = !list.length ? 'Nada nesse filtro' : f.mode === 'due' && !due ? 'Nada vence hoje · escolha Treinar todos' : f.mode === 'cram' ? 'Treinar ' + list.length + (list.length === 1 ? ' card' : ' cards') : 'Estudar ' + due + (due === 1 ? ' card' : ' cards');
+  };
+  for (const el of $('fsBody').querySelectorAll('select, input')) el.addEventListener('change', upd);
+  upd();
+  $('ftCancel').addEventListener('click', closeFolderSheet);
+  $('ftGo').addEventListener('click', () => {
+    const f = read();
+    A.prefs.filt = { path: f.path, kind: f.kind, banca: f.banca, tag: f.tagSel, mode: f.mode }; savePrefs();
+    closeFolderSheet();
+    startStudy({ pkg, path: f.path ? f.path.split('::') : null, tag: f.tag || null, leech: f.leech || undefined, cram: f.mode === 'cram' || undefined });
+  });
+}
+$('filterBtn').addEventListener('click', () => openFilterStudy(curDeck()));
+
+// ---------- juntar pastas ----------
+// Leva os cards de uma pasta (e das subpastas) para outra que já existe. Fica guardada uma regra,
+// para que um .apkg importado depois, com o nome antigo, caia direto na pasta nova.
+async function mergeFolder(pkg, oldPath, newPath){
+  const p = A.pkgs.get(pkg), ok = oldPath.join('::'), nk = newPath.join('::');
+  if (ok === nk || nk.startsWith(ok + '::')) return 0;
+  const inOld = c => { const ps = deckPathStr(pkg, c.did); return ps === ok || ps.startsWith(ok + '::'); };
+  const total = pkgCards(pkg).filter(inOld).length;
+  ensureAnkiPaths(p);
+  p.customDecks = p.customDecks || {};
+  const now = Date.now(), byPath = new Map();
+  for (const did in p.decks) { const ps = p.decks[did].join('::'); if (ps !== ok && !ps.startsWith(ok + '::')) byPath.set(ps, did); }
+  const remap = {};
+  for (const did of Object.keys(p.decks)) {
+    const path = p.decks[did], ps = path.join('::');
+    if (ps !== ok && !ps.startsWith(ok + '::')) continue;
+    const np = newPath.concat(path.slice(oldPath.length)), target = byPath.get(np.join('::'));
+    const cd = p.customDecks[did];
+    if (target) {
+      remap[did] = target; delete p.decks[did];
+      p.customDecks[did] = Object.assign({}, cd, { path: np, u: now, anki: !cd || !!cd.anki, del: true, mergedInto: target });
+    } else {
+      p.decks[did] = np; byPath.set(np.join('::'), did);
+      p.customDecks[did] = cd && !cd.anki ? { path: np, u: now } : { path: np, u: now, anki: true };
+    }
+  }
+  p.renames = (p.renames || []).filter(r => r.from !== ok).concat([{ from: ok, to: nk }]);
+  const moved = [];
+  for (const c of pkgCards(pkg)) if (remap[c.did]) { c.did = remap[c.did]; moved.push(c); }
+  await Store.putMany('cards', moved);
+  await Store.putMany('pkgs', [p]);
+  R.decksDirty = true; scheduleSync();
+  return total;
+}
+// Aplicada na importação: cards que chegam numa pasta já juntada ou renomeada vão para o lugar novo.
+function applyFolderRules(pkg, lists){
+  const remap = {};
+  for (const did in pkg.customDecks || {}) { const cd = pkg.customDecks[did]; if (cd.mergedInto && pkg.decks[cd.mergedInto]) { remap[did] = cd.mergedInto; delete pkg.decks[did]; } }
+  const rules = pkg.renames || [];
+  if (rules.length) for (const did of Object.keys(pkg.decks)) {
+    if (pkg.customDecks && pkg.customDecks[did]) continue;
+    let ps = pkg.decks[did].join('::'), changed = false;
+    for (const r of rules) if (ps === r.from || ps.startsWith(r.from + '::')) { ps = r.to + ps.slice(r.from.length); changed = true; }
+    if (!changed) continue;
+    const twin = Object.keys(pkg.decks).find(d => d !== did && pkg.decks[d].join('::') === ps);
+    if (twin) { remap[did] = twin; delete pkg.decks[did]; } else pkg.decks[did] = ps.split('::');
+  }
+  for (const list of lists) for (const c of list) if (remap[c.did]) c.did = remap[c.did];
+}
+// Pastas irmãs que parecem a mesma grande área (ex.: Clinica e Clinica Medica).
+function similarFolders(pkg){
+  const groups = new Map(), counts = new Map();
+  for (const c of pkgCards(pkg)) { const ps = deckPathStr(pkg, c.did).split('::'); if (ps.length < 2) continue; const k = ps.slice(0, 2).join('::'); counts.set(k, (counts.get(k) || 0) + 1); }
+  for (const f of allFolderPaths(pkg)) {
+    if (f.length !== 2) continue;
+    const key = areaOfPath([f[1]]).key; if (!key) continue;
+    const g = groups.get(key) || []; g.push({ path: f, n: counts.get(f.join('::')) || 0 }); groups.set(key, g);
+  }
+  const dismissed = (A.prefs.simDismiss || {})[pkg] || [];
+  return [...groups.values()].filter(g => g.length > 1).map(g => {
+    const score = x => g.filter(y => y !== x && norm(x.path[1]).includes(norm(y.path[1]))).length;
+    const target = g.slice().sort((x, y) => score(y) - score(x) || y.n - x.n)[0];
+    return { target, others: g.filter(x => x !== target) };
+  }).filter(s => !dismissed.includes(s.target.path.join('::') + '|' + s.others.map(o => o.path.join('::')).sort().join('|')));
+}
+function drawSimilar(pkg){
+  const box = $('simBox'); const list = similarFolders(pkg);
+  box.hidden = !list.length; if (!list.length) { box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="head"><span>Pastas parecidas</span></div><div class="body">' + list.map((s, i) =>
+    '<div class="simrow"><p>' + s.others.map(o => '<b>' + esc(o.path[1]) + '</b> (' + o.n + ')').join(' e ') + ' parece' + (s.others.length > 1 ? 'm' : '') + ' a mesma área que <b>' + esc(s.target.path[1]) + '</b> (' + s.target.n + ').</p>' +
+    '<div class="row2"><button class="secondary" data-sdis="' + i + '">Deixar assim</button><button class="primary" data-smerge="' + i + '">Juntar em ' + esc(s.target.path[1]) + '</button></div></div>').join('') +
+    '<p class="note" style="margin:10px 0 0">Subpastas com o mesmo nome viram uma só. O progresso dos cards não muda.</p></div>';
+  box._list = list;
+}
+$('simBox').addEventListener('click', async e => {
+  const pkg = curDeck(), list = $('simBox')._list || [];
+  const d = e.target.closest('[data-sdis]');
+  if (d) { const s = list[Number(d.dataset.sdis)]; A.prefs.simDismiss = A.prefs.simDismiss || {}; (A.prefs.simDismiss[pkg] = A.prefs.simDismiss[pkg] || []).push(s.target.path.join('::') + '|' + s.others.map(o => o.path.join('::')).sort().join('|')); savePrefs(); drawSimilar(pkg); return; }
+  const m = e.target.closest('[data-smerge]'); if (!m) return;
+  const s = list[Number(m.dataset.smerge)];
+  if (m.dataset.armed !== '1') { m.dataset.armed = '1'; m.textContent = 'Toque de novo para juntar'; return; }
+  let n = 0; for (const o of s.others) n += await mergeFolder(pkg, o.path, s.target.path);
+  toast(n + (n === 1 ? ' card foi' : ' cards foram') + ' para ' + s.target.path[1] + '.');
+  RENDER.deck({ pkg, back: true });
+});
+
 // ---------- deck ----------
 function deckTree(pkg){
   const p = A.pkgs.get(pkg), cards = pkgCards(pkg);
@@ -1568,6 +1728,7 @@ RENDER.deck = function(params){
   const has = k.n + k.l + k.r;
   $('studyAllBtn').disabled = !has; $('studyAllBtn').textContent = has ? 'Estudar' : 'Nada para hoje';
   drawTree(p.id, tree);
+  drawSimilar(p.id);
   const reviewed = phoneReviewed(p).length, nMoves = pendingMoves(p).length;
   $('progressBox').hidden = !reviewed && !nMoves;
   $('progressText').textContent = [reviewed ? (reviewed === 1 ? '1 card revisado aqui.' : reviewed + ' cards revisados aqui.') : '', nMoves ? (nMoves === 1 ? '1 pasta do Anki foi movida ou renomeada aqui.' : nMoves + ' pastas do Anki foram movidas ou renomeadas aqui.') : ''].filter(Boolean).join(' ') + ' O arquivo leva isso para o Anki do computador.' +
@@ -1592,7 +1753,7 @@ $('subtree').addEventListener('click', e => {
 });
 $('newFolderBtn').addEventListener('click', () => { const pkg = curDeck(); const roots = deckTree(pkg).filter(n => n.path.length === 1); openFolderCreate(pkg, roots.length === 1 ? roots[0].path : [], did => { revealDeck(pkg, did); RENDER.deck({ pkg, back:true }); }); });
 $('studyAllBtn').addEventListener('click', () => startStudy({ pkg: curDeck() }));
-$('tagsBtn').addEventListener('click', () => go('tags', { pkg: curDeck() }));
+
 $('browseBtn').addEventListener('click', () => go('browse', { pkg: curDeck(), fresh:true }));
 $('wrongBtnDeck').addEventListener('click', () => go('wrong', { pkg: curDeck(), fresh:true }));
 $('exportBtn').addEventListener('click', () => exportPending(curDeck()));
@@ -1677,35 +1838,44 @@ function cardsByNote(pkg){ const m = new Map(); for (const c of pkgCards(pkg)) {
 RENDER.browse = async function(params){
   const p = A.pkgs.get(params.pkg);
   show('browse', 'Cards de ' + p.name, true);
-  if (params.fresh && !params.back) { $('q').value = ''; $('chipPending').setAttribute('aria-pressed', 'false'); $('chipMine').setAttribute('aria-pressed', 'false'); }
+  if (params.fresh && !params.back) { $('q').value = ''; for (const id of ['chipPending','chipMine','chipLeech']) $(id).setAttribute('aria-pressed', String(id === 'chipLeech' && !!params.leech)); }
   $('browseMeta').textContent = 'Carregando…'; $('results').innerHTML = '';
   await notesOf(p.id);
   drawResults();
 };
 let qTimer = null;
 $('q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(drawResults, 160); });
-for (const id of ['chipPending','chipMine']) $(id).addEventListener('click', () => { const b = $(id); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); drawResults(); });
+for (const id of ['chipPending','chipMine','chipLeech']) $(id).addEventListener('click', () => { const b = $(id); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); drawResults(); });
 function drawResults(){
   const pkg = curDeck(); const notes = A.noteCache.get(pkg) || [];
   const terms = norm($('q').value.trim()).split(/\s+/).filter(Boolean);
   const onlyPend = $('chipPending').getAttribute('aria-pressed') === 'true';
   const onlyMine = $('chipMine').getAttribute('aria-pressed') === 'true';
+  const onlyLeech = $('chipLeech').getAttribute('aria-pressed') === 'true';
   const byNote = cardsByNote(pkg);
-  let list = notes.filter(n => (!onlyPend || n.dirty) && (!onlyMine || n.local) && terms.every(t => n._norm.includes(t)));
-  if (onlyPend || onlyMine) list.sort((a,b) => (b.mt || 0) - (a.mt || 0));
+  const lapsesN = n => Math.max(0, ...(byNote.get(n.id) || []).map(lapsesOf));
+  let list = notes.filter(n => (!onlyPend || n.dirty) && (!onlyMine || n.local) && (!onlyLeech || (byNote.get(n.id) || []).some(isLeech)) && terms.every(t => n._norm.includes(t)));
+  if (onlyLeech) list.sort((a,b) => lapsesN(b) - lapsesN(a));
+  else if (onlyPend || onlyMine) list.sort((a,b) => (b.mt || 0) - (a.mt || 0));
   const total = list.length; list = list.slice(0, 150);
-  $('browseMeta').textContent = !terms.length && !onlyPend && !onlyMine ? 'Digite para buscar entre ' + notes.length + ' notas.' :
+  $('leechBar').hidden = !onlyLeech || !total;
+  $('browseMeta').textContent = onlyLeech && !total ? 'Nenhum card errado ' + LEECH_MIN + ' vezes ou mais. Bom sinal.' :
+    onlyLeech && !terms.length ? total + (total === 1 ? ' card' : ' cards') + ' que você já errou ' + LEECH_MIN + ' vezes ou mais. Vale reescrever ou dividir em dois.' :
+    !terms.length && !onlyPend && !onlyMine ? 'Digite para buscar entre ' + notes.length + ' notas.' :
     total ? (total > 150 ? 'Mostrando 150 de ' + total + ' resultados.' : total + (total === 1 ? ' resultado.' : ' resultados.')) : 'Nada encontrado.';
-  if (!terms.length && !onlyPend && !onlyMine) { $('results').innerHTML = ''; $('results').hidden = true; return; }
+  if (!terms.length && !onlyPend && !onlyMine && !onlyLeech) { $('results').innerHTML = ''; $('results').hidden = true; return; }
   $('results').hidden = !list.length;
   $('results').innerHTML = list.map(n => {
     const cs = byNote.get(n.id) || [];
     const first = n.flds.map(plainText).find(Boolean) || '(vazio)';
     const sub = cs.length ? (deckPathStr(pkg, cs[0].did).split('::').slice(1).join(' › ') || deckPathStr(pkg, cs[0].did)) + ', ' + stateLabel(cs[0]) : '';
-    const flags = (n.local ? '<span class="flag">criado aqui</span>' : '') + (n.dirty ? '<span class="flag">pendente</span>' : '');
+    const lp = lapsesN(n);
+    const flags = (lp >= LEECH_MIN ? '<span class="flag bad">errou ' + lp + '×</span>' : '') + (n.local ? '<span class="flag">criado aqui</span>' : '') + (n.dirty ? '<span class="flag">pendente</span>' : '');
     return '<li class="result"><button class="deckrow" data-nid="' + esc(n.id) + '"><span class="nm"><b>' + esc(first.slice(0, 220)) + '</b><span>' + esc(sub) + flags + '</span></span></button></li>';
   }).join('');
 }
+$('leechTrain').addEventListener('click', () => startStudy({ pkg: curDeck(), leech: true, cram: true }));
+$('leechDue').addEventListener('click', () => startStudy({ pkg: curDeck(), leech: true }));
 $('results').addEventListener('click', e => { const b = e.target.closest('[data-nid]'); if (b) go('edit', { pkg: curDeck(), nid: b.dataset.nid }); });
 
 // ---------- media helpers ----------
@@ -1786,14 +1956,15 @@ async function startStudy(opts){
 RENDER.study = function(params){
   const p = A.pkgs.get(params.pkg);
   if (!p) { go('home', {}, { reset:true }); return; }
-  const title = params.tag ? params.tag.split('::').pop() : params.path ? params.path[params.path.length - 1] : p.name;
+  const title = params.leech ? 'Mais errados' : params.tag ? params.tag.split('::').pop().replace(/_/g, ' ') : params.path ? params.path[params.path.length - 1] : p.name;
   if (params.resume && (S.card || S.doneShown)) {
     show('study', title, true);
     if (S.card) showSpecific(S.card, true); else nextCard();
     return;
   }
   Object.assign(S, { mode: params.cram ? 'cram' : 'normal', pkg: p.id, path: params.path || null, tag: params.tag || null, undo: [], revSinceNew: 0, lastId: null, reviewed: 0, xpGain: 0, misses: {}, cramOk: 0, cramSeen: 0, doneShown: false, card: null });
-  S.cards = pkgCards(p.id).filter(c => !c.susp && inPath(c, p, S.path) && (!S.tag || hasTag(c, S.tag)));
+  S.cards = pkgCards(p.id).filter(c => !c.susp && inPath(c, p, S.path) && (!S.tag || hasTag(c, S.tag)) && (!params.leech || isLeech(c)));
+  if (S.mode === 'cram' && !S.cards.length) { toast('Nenhum card nesse filtro.'); }
   if (S.mode === 'cram') { S.queue = S.cards.slice(); for (let i = S.queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [S.queue[i], S.queue[j]] = [S.queue[j], S.queue[i]]; } }
   show('study', title, true);
   $('undoBtn').disabled = true;
@@ -1935,6 +2106,7 @@ function answer(g){
     factor: Math.round(st.f * 100), time: Math.min(60000, Math.max(0, now - (S.shownAt || now))),
     type: !prev || prev.st === 0 || prev.st === 1 ? 0 : prev.st === 2 ? 1 : 2 }]).catch(()=>{});
   chAnswer(g);
+  { const now = A.states.get(S.card.id); if (g === 1 && now && now.l === LEECH_MIN && (!prev || (prev.l || 0) < LEECH_MIN)) setTimeout(() => toast('Você já errou este card ' + LEECH_MIN + ' vezes. Ele foi para Buscar › Mais errados: vale reescrever.'), 400); }
   const gx = XP_GRADE[g] + (wasNew ? XP_NEW : 0);
   S.undo.push({ id: S.card.id, prev, wasNew, g, revId, xp: gx });
   addXp(gx);
@@ -2932,7 +3104,7 @@ async function importFile(file){
     const cards = r.cards.map(c => ({ id: c.id, nid: c.nid, did: c.did, ord: c.ord, pos: c.pos, susp: c.susp, pkg: pkgId, tags: (noteById.get(c.nid) || {}).tags || '' }));
     const media = r.media.map(m => ({ key: pkgId + '/' + m.name, pkg: pkgId, blob: new Blob([m.bytes], { type: mimeOf(m.name) }) }));
     const ntUse = {}; for (const n of notes) ntUse[n.mid] = (ntUse[n.mid] || 0) + 1;
-    const pkg = { id: pkgId, name: r.name, notetypes: r.notetypes, decks: r.decks, ankiPaths: JSON.parse(JSON.stringify(r.decks)), importedAt: Date.now(), count: cards.length, hist: r.hist || {}, ntUse, pending: 0 };
+    const pkg = { id: pkgId, name: r.name, notetypes: r.notetypes, decks: r.decks, renames: old && old.renames ? old.renames : undefined, ankiPaths: JSON.parse(JSON.stringify(r.decks)), importedAt: Date.now(), count: cards.length, hist: r.hist || {}, ntUse, pending: 0 };
     const remapped = [];
     const states = []; let brought = 0;
     for (const c of r.cards) {
@@ -3020,6 +3192,7 @@ async function importFile(file){
         else pkg.decks[did] = cd.path.slice();
       }
     }
+    if (old) applyFolderRules(pkg, [cards, keptCards, preserved]);
     await Store.importPkg(pkg, notes, cards, media, !!old);
     if (keptCards.length) await Store.putMany('cards', keptCards);
     if (remapped.length) { await Store.putMany('notes', remapped); for (const n of remapped) markNote(n); }
@@ -3596,6 +3769,8 @@ $('errorsBtnHome').addEventListener('click', () => go('errors', { tab:'lista' })
 // ---------- settings ----------
 RENDER.settings = function(){
   show('settings', 'Ajustes', true);
+  $('verNum').textContent = 'Versão ' + APP_VERSION;
+  $('verList').innerHTML = CHANGES.map(([v, d, t]) => '<li><b>' + v + '</b> <span>' + d + '</span><br>' + esc(t) + '</li>').join('');
   $('ret').value = Math.round(A.prefs.retention * 100);
   $('retOut').textContent = Math.round(A.prefs.retention * 100) + '%';
   $('newPer').value = A.prefs.newPerDay;

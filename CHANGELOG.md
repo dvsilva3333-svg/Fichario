@@ -1,0 +1,16 @@
+# Novidades do Fichário
+
+A versão segue MAIOR.MENOR.CORREÇÃO: MENOR sobe a cada leva de funções novas e CORREÇÃO a cada ajuste. O número aparece em Ajustes, no fim da tela.
+
+| Versão | Data | O que mudou |
+| --- | --- | --- |
+| 1.9.0 | 26/11/2026 | Estudo filtrado (pasta, caderno de erros, banca, tag, mais errados); lista dos cards mais errados em Buscar; juntar pastas parecidas e mover uma pasta para dentro de outra que já existe |
+| 1.8.0 | 26/11/2026 | Imagem do card abre em tela cheia com zoom |
+| 1.7.0 | 25/11/2026 | Backup em .apkg, que também abre no Anki |
+| 1.6.0 | 18/11/2026 | Editor com itálico, sublinhado, marca-texto e paletas de cores |
+| 1.5.0 | 16/11/2026 | Importa decks .zip (AnkiApp); desafios proporcionais; importar no Mac (1.5.1 a 1.5.3) |
+| 1.4.0 | 16/11/2026 | Plano de estudo, desempenho, desafios do dia e bloco de notas; correções de atualização (1.4.1 a 1.4.3) |
+| 1.3.0 | 16/11/2026 | Backup e restauração; importar soma ao deck em vez de substituir (1.3.1); backup na tela inicial (1.3.2) |
+| 1.2.0 | 16/11/2026 | Múltipla escolha, heatmap e Foco (Pomodoro e tarefas) |
+| 1.1.0 | 16/11/2026 | XP, níveis, sequência de dias e visual novo; ajustes da curva de níveis (1.1.1 e 1.1.2) |
+| 1.0.0 | 15/11/2026 | Primeira versão no GitHub: importar, criar e exportar .apkg |

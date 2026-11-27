@@ -597,3 +597,22 @@ table.perf td.bad{color:var(--again);font-weight:700}table.perf td.warn{color:va
 #lbView.zoomed .lbhint{display:none}
 html.lbopen,html.lbopen body{overflow:hidden}
 @media (prefers-reduced-motion: reduce){#lbView{animation:none}}
+
+/* ---------- versão ---------- */
+details.ver summary{cursor:pointer;color:var(--accent);font-weight:600;padding:6px 0}
+details.ver ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:10px;font-size:14px;color:var(--ink)}
+details.ver li span{color:var(--muted);font-size:13px}
+
+.leechbar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.leechbar button{min-height:46px;font-size:15px;padding:10px}
+.flag.bad{background:rgba(224,49,49,.14);color:var(--again)}
+
+/* ---------- estudo filtrado / pastas parecidas ---------- */
+.ftmode{display:grid;gap:8px}
+.ftmode label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--fill);cursor:pointer}
+.ftmode input{margin-top:4px;width:20px;height:20px;accent-color:var(--accent);flex:none}
+.ftmode span{display:grid;gap:2px}.ftmode small{color:var(--muted);font-size:13px}
+.simrow + .simrow{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.simrow p{margin:0 0 10px}
+.deckrow .nm span.flag{display:inline-block;color:var(--accent);font-size:12px;margin-top:3px}
+.deckrow .nm span.flag.bad{color:var(--again)}
