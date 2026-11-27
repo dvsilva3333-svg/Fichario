@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 const CHANGES = [
+  ['1.10.0', '26/11/2026', 'Provas por banca: edições por ano, bancas prioritárias, acerto por banca e selo da prova no card'],
   ['1.9.0', '26/11/2026', 'Estudo filtrado (pasta, caderno de erros, banca, tag, mais errados), lista dos cards que você mais erra e juntar pastas parecidas'],
   ['1.8.0', '26/11/2026', 'Imagem do card abre em tela cheia com zoom'],
   ['1.7.0', '25/11/2026', 'Backup em .apkg, que também abre no Anki'],
@@ -928,7 +929,7 @@ function refresh(){ const top = NAV[NAV.length - 1]; if (!top) return; if (['hom
 function show(view, title, small){
   try { if (LB.open) lbClose(); } catch(e) {}
   A.view = view;
-  for (const v of ['home','empty','deck','tags','browse','edit','wrong','study','stats','settings','errors','errdetail','newcard','lesson','mcq','focus','plan']) $(v).hidden = v !== view;
+  for (const v of ['home','empty','deck','tags','browse','edit','wrong','study','stats','settings','errors','errdetail','newcard','lesson','mcq','focus','plan','bancas']) $(v).hidden = v !== view;
   const root = view === 'home' || view === 'empty';
   $('backBtn').hidden = root;
   $('settingsBtn').hidden = !(root || view === 'deck');
@@ -1565,12 +1566,33 @@ function drawChallenges(){
   }).join('') + '</ul></div>';
 }
 
+// ---------- provas por banca ----------
+// Lê as tags banca::SIGLA_ANO (ex.: banca::SES-GO_2025) e agrupa por banca e por edição.
+const DEFAULT_PINS = ['SES-GO', 'PSU-GO', 'SES-DF'];
+const bancaPins = () => Array.isArray(A.prefs.bancaPins) ? A.prefs.bancaPins : DEFAULT_PINS;
+function bancasOf(c){
+  const out = [];
+  for (const t of tagList(c)) {
+    const m = t.match(/^banca::(.+?)(?:_(\d{4}))?$/i); if (!m) continue;
+    if (/^sem_banca$/i.test(m[1])) { out.push({ b: '', y: '' }); continue; }
+    out.push({ b: m[1].toUpperCase(), y: m[2] || '' });
+  }
+  return out;
+}
+// filtro de estudo: { b: 'SES-GO', y: '2025' } (y vazio = todas as edições); b vazio = sem banca
+const matchBanca = (c, f) => bancasOf(c).some(x => x.b === f.b && (!f.y || x.y === f.y));
+const bancaLabel = f => f.b ? f.b + (f.y ? ' ' + f.y : '') : 'Sem banca';
+
 // ---------- estudo filtrado ----------
 function tagsOfDeck(pkg){ const s = new Set(); for (const c of pkgCards(pkg)) if (!c.susp) for (const t of tagList(c)) s.add(t); return [...s].sort((x, y) => x.localeCompare(y, 'pt-BR')); }
 function openFilterStudy(pkg){
   const prev = Object.assign({ path: '', kind: 'all', banca: '', tag: '', mode: 'due' }, A.prefs.filt || {});
+  if (prev.banca && prev.banca.indexOf('|') < 0) prev.banca = '';
   const folders = allFolderPaths(pkg), tags = tagsOfDeck(pkg);
-  const bancas = tags.filter(t => /^banca::/i.test(t) && !/sem_banca$/i.test(t)), others = tags.filter(t => !/^banca::/i.test(t));
+  const others = tags.filter(t => !/^banca::/i.test(t));
+  const bmap = new Map(); for (const c of pkgCards(pkg)) if (!c.susp) for (const x of bancasOf(c)) if (x.b) { const s = bmap.get(x.b) || new Set(); if (x.y) s.add(x.y); bmap.set(x.b, s); }
+  const pins = bancaPins(), pi = b => { const i = pins.indexOf(b); return i < 0 ? 999 : i; }, bnames = [...bmap.keys()].sort((x, y) => (pi(x) - pi(y)) || x.localeCompare(y, 'pt-BR'));
+  const bancas = bnames;
   const hasErr = tags.some(t => norm(t) === 'caderno_de_erros');
   const opt = (v, txt, cur) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(txt) + '</option>';
   $('fsHead').textContent = 'Estudo filtrado';
@@ -1580,7 +1602,7 @@ function openFilterStudy(pkg){
     '<label class="lbl" for="ftKind" style="margin-top:14px">Quais cards</label><select class="inp" id="ftKind">' +
       opt('all', 'Todos da pasta', prev.kind) + (hasErr ? opt('err', 'Caderno de erros', prev.kind) : '') + (bancas.length ? opt('banca', 'De uma banca', prev.kind) : '') +
       opt('leech', 'Os que mais erro (' + LEECH_MIN + ' erros ou mais)', prev.kind) + (others.length ? opt('tag', 'De uma tag', prev.kind) : '') + '</select>' +
-    '<div id="ftBancaBox" hidden><label class="lbl" for="ftBanca" style="margin-top:14px">Banca</label><select class="inp" id="ftBanca">' + bancas.map(t => opt(t, t.slice(7).replace(/_/g, ' '), prev.banca)).join('') + '</select></div>' +
+    '<div id="ftBancaBox" hidden><label class="lbl" for="ftBanca" style="margin-top:14px">Banca</label><select class="inp" id="ftBanca">' + bnames.map(b => '<optgroup label="' + esc(b) + (pins.includes(b) ? ' ★' : '') + '">' + opt(b + '|', b + ' · todas as edições', prev.banca) + [...bmap.get(b)].sort().reverse().map(y => opt(b + '|' + y, b + ' ' + y, prev.banca)).join('') + '</optgroup>').join('') + '</select></div>' +
     '<div id="ftTagBox" hidden><label class="lbl" for="ftTag" style="margin-top:14px">Tag</label><select class="inp" id="ftTag">' + others.map(t => opt(t, t.replace(/_/g, ' '), prev.tag)).join('') + '</select></div>' +
     '<div class="lbl" style="margin-top:14px">Como estudar</div><div class="ftmode">' +
       '<label><input type="radio" name="ftMode" value="due"' + (prev.mode !== 'cram' ? ' checked' : '') + '><span><b>Só o que vence hoje</b><small>Conta no agendamento, como o estudo normal</small></span></label>' +
@@ -1591,14 +1613,15 @@ function openFilterStudy(pkg){
   const p = A.pkgs.get(pkg);
   const read = () => {
     const kind = $('ftKind').value, path = $('ftPath').value;
-    const tag = kind === 'err' ? 'caderno_de_erros' : kind === 'banca' ? $('ftBanca').value : kind === 'tag' ? $('ftTag').value : null;
-    return { path, kind, tag, leech: kind === 'leech', mode: document.querySelector('input[name=ftMode]:checked').value, banca: $('ftBanca').value, tagSel: $('ftTag').value };
+    const tag = kind === 'err' ? 'caderno_de_erros' : kind === 'tag' ? $('ftTag').value : null;
+    const bv = kind === 'banca' ? ($('ftBanca').value || '|').split('|') : null;
+    return { path, kind, tag, banca: bv ? { b: bv[0], y: bv[1] || '' } : null, leech: kind === 'leech', mode: document.querySelector('input[name=ftMode]:checked').value, bancaSel: $('ftBanca').value, tagSel: $('ftTag').value };
   };
   const upd = () => {
     const f = read();
     $('ftBancaBox').hidden = f.kind !== 'banca'; $('ftTagBox').hidden = f.kind !== 'tag';
     const pathArr = f.path ? f.path.split('::') : null;
-    const list = pkgCards(pkg).filter(c => !c.susp && inPath(c, p, pathArr) && (!f.tag || hasTag(c, f.tag)) && (!f.leech || isLeech(c)));
+    const list = pkgCards(pkg).filter(c => !c.susp && inPath(c, p, pathArr) && (!f.tag || hasTag(c, f.tag)) && (!f.banca || matchBanca(c, f.banca)) && (!f.leech || isLeech(c)));
     const k = countsFor(list, pkg), due = k.n + k.l + k.r;
     $('ftCount').textContent = list.length ? list.length + (list.length === 1 ? ' card nesse filtro' : ' cards nesse filtro') + ' · ' + (due ? due + ' para hoje' : 'nenhum vence hoje') + '.' : 'Nenhum card nesse filtro.';
     $('ftGo').disabled = !list.length || (f.mode === 'due' && !due);
@@ -1609,12 +1632,91 @@ function openFilterStudy(pkg){
   $('ftCancel').addEventListener('click', closeFolderSheet);
   $('ftGo').addEventListener('click', () => {
     const f = read();
-    A.prefs.filt = { path: f.path, kind: f.kind, banca: f.banca, tag: f.tagSel, mode: f.mode }; savePrefs();
+    A.prefs.filt = { path: f.path, kind: f.kind, banca: f.bancaSel, tag: f.tagSel, mode: f.mode }; savePrefs();
     closeFolderSheet();
-    startStudy({ pkg, path: f.path ? f.path.split('::') : null, tag: f.tag || null, leech: f.leech || undefined, cram: f.mode === 'cram' || undefined });
+    startStudy({ pkg, path: f.path ? f.path.split('::') : null, tag: f.tag || null, banca: f.banca || undefined, leech: f.leech || undefined, cram: f.mode === 'cram' || undefined });
   });
 }
 $('filterBtn').addEventListener('click', () => openFilterStudy(curDeck()));
+
+// ---------- tela: provas por banca ----------
+function bancaTree(pkg){
+  const now = Date.now(), cutoff = nextCutoff(now), map = new Map();
+  const add = (b, y, c, t) => {
+    const e = map.get(b) || { b, total: 0, due: 0, ids: [], years: new Map() };
+    e.total++; if (t === 'l' || t === 'r') e.due++; e.ids.push(c.id);
+    if (y) { const ye = e.years.get(y) || { y, total: 0, due: 0, ids: [] }; ye.total++; if (t === 'l' || t === 'r') ye.due++; ye.ids.push(c.id); e.years.set(y, ye); }
+    map.set(b, e);
+  };
+  for (const c of pkgCards(pkg)) {
+    if (c.susp) continue;
+    const bs = bancasOf(c); if (!bs.length) continue;
+    const t = classify(c, now, cutoff), seen = new Set();
+    for (const x of bs) { const k = x.b + '|' + x.y; if (seen.has(k)) continue; seen.add(k); add(x.b, x.y, c, t); }
+  }
+  return map;
+}
+async function bancaAccuracy(pkg){
+  const since = Date.now() - 180 * DAY, byCard = new Map();
+  for (const r of await Store.getByIndex('revlog', pkg)) { if (r.id < since) continue; const e = byCard.get(r.cid) || [0, 0]; e[0]++; if (r.ease > 1) e[1]++; byCard.set(r.cid, e); }
+  return ids => { let n = 0, ok = 0; for (const id of ids) { const e = byCard.get(id); if (e) { n += e[0]; ok += e[1]; } } return { n, ok }; };
+}
+let BV = { pkg: null };
+RENDER.bancas = async function(params){
+  const p = A.pkgs.get(params.pkg);
+  if (!p) { go('home', {}, { reset:true }); return; }
+  show('bancas', 'Provas por banca', true);
+  BV.pkg = p.id;
+  const map = bancaTree(p.id), acc = await bancaAccuracy(p.id), pins = bancaPins();
+  const star = (b, on) => '<button class="bstar" data-pin="' + esc(b) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Tirar ' : 'Fixar ') + esc(b) + (on ? ' das prioritárias' : ' nas prioritárias') + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/></svg></button>';
+  const accTxt = ids => { const r = acc(ids); return r.n >= 10 ? Math.round(r.ok / r.n * 100) + '% de acerto' : r.n ? 'poucas respostas' : 'sem respostas ainda'; };
+  const accCls = ids => { const r = acc(ids); if (r.n < 10) return ''; const v = r.ok / r.n; return v < 0.8 ? ' bad' : v < 0.9 ? ' warn' : ' ok'; };
+  const card = e => {
+    const on = pins.includes(e.b), ys = [...e.years.values()].sort((x, y) => y.y.localeCompare(x.y));
+    return '<li class="bcard"><div class="bhead"><button class="bmain" data-b="' + esc(e.b) + '" data-y=""><b>' + esc(e.b) + '</b><span>' + e.total + (e.total === 1 ? ' card' : ' cards') + (e.due ? ' · <i class="l">' + e.due + ' para hoje</i>' : '') + ' · <i class="acc' + accCls(e.ids) + '">' + accTxt(e.ids) + '</i></span></button>' + star(e.b, on) + '</div>' +
+      (ys.length ? '<div class="byears">' + ys.map(y => '<button class="ychip' + (y.due ? ' due' : '') + '" data-b="' + esc(e.b) + '" data-y="' + y.y + '" aria-label="' + esc(e.b + ' ' + y.y + ': ' + y.total + ' cards' + (y.due ? ', ' + y.due + ' para hoje' : '')) + '">' + y.y + ' <small>' + y.total + '</small></button>').join('') + '</div>' : '') + '</li>';
+  };
+  const all = [...map.values()].filter(e => e.b), mine = all.filter(e => pins.includes(e.b)).sort((x, y) => pins.indexOf(x.b) - pins.indexOf(y.b)), rest = all.filter(e => !pins.includes(e.b)).sort((x, y) => y.total - x.total || x.b.localeCompare(y.b, 'pt-BR'));
+  const none = map.get('');
+  let html = '';
+  if (!all.length) html = '<p class="note" style="margin-top:18px">Nenhum card deste deck tem tag de banca ainda. Os cards de questão usam o formato <b>banca::SIGLA_ANO</b> (ex.: banca::SES-GO_2025).</p>';
+  else {
+    html += '<p class="sectionlabel">Prioritárias</p>' + (mine.length ? '<ul class="blist">' + mine.map(card).join('') + '</ul>' : '<p class="note">Nenhuma ainda. Toque na estrela de uma banca para fixar aqui.</p>');
+    const pinnedNoCards = pins.filter(b => !map.has(b));
+    if (pinnedNoCards.length) html += '<p class="note">' + esc(pinnedNoCards.join(', ')) + (pinnedNoCards.length === 1 ? ' ainda não tem' : ' ainda não têm') + ' cards neste deck.</p>';
+    if (rest.length) html += '<details class="bmore"' + (mine.length ? '' : ' open') + '><summary>Outras bancas (' + rest.length + ')</summary><ul class="blist">' + rest.map(card).join('') + '</ul></details>';
+    if (none) html += '<ul class="blist" style="margin-top:14px"><li class="bcard"><div class="bhead"><button class="bmain" data-b="" data-y=""><b>Sem banca</b><span>' + none.total + (none.total === 1 ? ' card' : ' cards') + (none.due ? ' · <i class="l">' + none.due + ' para hoje</i>' : '') + '</span></button></div></li></ul>';
+    html += '<p class="note" style="margin-top:14px">Toque numa banca para estudar todas as edições, ou num ano para estudar só aquela prova. O ponto vermelho marca o ano que tem card para hoje. Acerto = suas respostas nos cards dessa banca nos últimos 6 meses.</p>';
+  }
+  $('bancaBody').innerHTML = html;
+};
+function openBancaStudy(pkg, f){
+  const p = A.pkgs.get(pkg), list = pkgCards(pkg).filter(c => !c.susp && matchBanca(c, f));
+  const k = countsFor(list, pkg), due = k.n + k.l + k.r;
+  $('fsHead').textContent = bancaLabel(f) + (f.b && !f.y ? ' · todas as edições' : '');
+  $('fsBody').innerHTML = '<p class="note" style="margin:0 0 14px">' + list.length + (list.length === 1 ? ' card' : ' cards') + ' · ' + (due ? due + ' para hoje' : 'nenhum vence hoje') + '.</p><div class="stack" style="margin-top:0">' +
+    '<button class="primary" data-bs="due"' + (due ? '' : ' disabled') + '>' + (due ? 'Estudar ' + due + ' para hoje' : 'Nada vence hoje') + '</button>' +
+    '<button class="secondary" data-bs="cram"' + (list.length ? '' : ' disabled') + '>Treinar todos (' + list.length + '), sem mudar as revisões</button>' +
+    '<button class="textbtn" data-bs="close" style="justify-self:center">Cancelar</button></div>';
+  $('fsheet').hidden = false;
+  $('fsBody').querySelectorAll('[data-bs]').forEach(b => b.addEventListener('click', () => {
+    const m = b.dataset.bs; closeFolderSheet(); if (m === 'close') return;
+    startStudy({ pkg, banca: f, cram: m === 'cram' || undefined });
+  }));
+}
+$('bancaBody').addEventListener('click', e => {
+  const s = e.target.closest('[data-pin]');
+  if (s) {
+    const b = s.dataset.pin, pins = bancaPins().slice(), i = pins.indexOf(b);
+    if (i >= 0) pins.splice(i, 1); else pins.push(b);
+    A.prefs.bancaPins = pins; savePrefs();
+    toast(i >= 0 ? b + ' saiu das prioritárias.' : b + ' agora é prioritária.');
+    RENDER.bancas({ pkg: BV.pkg, back: true }); return;
+  }
+  const t = e.target.closest('[data-b]'); if (!t) return;
+  openBancaStudy(BV.pkg, { b: t.dataset.b, y: t.dataset.y || '' });
+});
+$('bancasBtn').addEventListener('click', () => go('bancas', { pkg: curDeck() }));
 
 // ---------- juntar pastas ----------
 // Leva os cards de uma pasta (e das subpastas) para outra que já existe. Fica guardada uma regra,
@@ -1729,6 +1831,8 @@ RENDER.deck = function(params){
   $('studyAllBtn').disabled = !has; $('studyAllBtn').textContent = has ? 'Estudar' : 'Nada para hoje';
   drawTree(p.id, tree);
   drawSimilar(p.id);
+  { const bt = bancaTree(p.id), nb = [...bt.keys()].filter(Boolean).length, due = [...bt.values()].filter(e => e.b).reduce((s, e) => s + e.due, 0);
+    $('bancasRow').hidden = !nb; $('bancasSub').textContent = nb + (nb === 1 ? ' banca' : ' bancas') + (due ? ' · ' + due + ' para hoje' : ''); }
   const reviewed = phoneReviewed(p).length, nMoves = pendingMoves(p).length;
   $('progressBox').hidden = !reviewed && !nMoves;
   $('progressText').textContent = [reviewed ? (reviewed === 1 ? '1 card revisado aqui.' : reviewed + ' cards revisados aqui.') : '', nMoves ? (nMoves === 1 ? '1 pasta do Anki foi movida ou renomeada aqui.' : nMoves + ' pastas do Anki foram movidas ou renomeadas aqui.') : ''].filter(Boolean).join(' ') + ' O arquivo leva isso para o Anki do computador.' +
@@ -1956,14 +2060,14 @@ async function startStudy(opts){
 RENDER.study = function(params){
   const p = A.pkgs.get(params.pkg);
   if (!p) { go('home', {}, { reset:true }); return; }
-  const title = params.leech ? 'Mais errados' : params.tag ? params.tag.split('::').pop().replace(/_/g, ' ') : params.path ? params.path[params.path.length - 1] : p.name;
+  const title = params.banca ? bancaLabel(params.banca) : params.leech ? 'Mais errados' : params.tag ? params.tag.split('::').pop().replace(/_/g, ' ') : params.path ? params.path[params.path.length - 1] : p.name;
   if (params.resume && (S.card || S.doneShown)) {
     show('study', title, true);
     if (S.card) showSpecific(S.card, true); else nextCard();
     return;
   }
   Object.assign(S, { mode: params.cram ? 'cram' : 'normal', pkg: p.id, path: params.path || null, tag: params.tag || null, undo: [], revSinceNew: 0, lastId: null, reviewed: 0, xpGain: 0, misses: {}, cramOk: 0, cramSeen: 0, doneShown: false, card: null });
-  S.cards = pkgCards(p.id).filter(c => !c.susp && inPath(c, p, S.path) && (!S.tag || hasTag(c, S.tag)) && (!params.leech || isLeech(c)));
+  S.cards = pkgCards(p.id).filter(c => !c.susp && inPath(c, p, S.path) && (!S.tag || hasTag(c, S.tag)) && (!params.leech || isLeech(c)) && (!params.banca || matchBanca(c, params.banca)));
   if (S.mode === 'cram' && !S.cards.length) { toast('Nenhum card nesse filtro.'); }
   if (S.mode === 'cram') { S.queue = S.cards.slice(); for (let i = S.queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [S.queue[i], S.queue[j]] = [S.queue[j], S.queue[i]]; } }
   show('study', title, true);
@@ -2031,7 +2135,8 @@ async function showSpecific(c, keepSide, kind){
   S.side = side;
   const dp = p.decks[c.did] || [];
   $('cardDeck').textContent = dp.slice(1).join(' › ') || dp[0] || '';
-  $('cardState').textContent = S.mode === 'cram' ? 'Revisão extra' : S.kind === 'n' ? 'Novo' : S.kind === 'l' ? 'Aprendendo' : 'Revisão';
+  { const bs = bancasOf(c).filter(x => x.b); $('cardBanca').hidden = !bs.length; $('cardBanca').textContent = bs.map(bancaLabel).join(' · '); }
+  $('cardState').textContent = S.mode === 'cram' ? 'Extra' : S.kind === 'n' ? 'Novo' : S.kind === 'l' ? 'Aprendendo' : 'Revisão';
   host.classList.toggle('revealed', side === 'a'); host.classList.remove('flip');
   host.setAttribute('aria-label', side === 'q' ? 'Pergunta. Toque para ver a resposta.' : 'Resposta');
   if (side === 'q') S.mcqPick = null;

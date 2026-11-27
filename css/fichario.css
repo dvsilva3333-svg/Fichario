@@ -616,3 +616,25 @@ details.ver li span{color:var(--muted);font-size:13px}
 .simrow p{margin:0 0 10px}
 .deckrow .nm span.flag{display:inline-block;color:var(--accent);font-size:12px;margin-top:3px}
 .deckrow .nm span.flag.bad{color:var(--again)}
+
+/* ---------- provas por banca ---------- */
+.blist{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
+.bcard{background:var(--paper);border-radius:16px;padding:6px 6px 10px}
+.bhead{display:flex;align-items:center;gap:4px}
+.bmain{appearance:none;border:0;background:transparent;color:var(--ink);text-align:left;flex:1;min-width:0;padding:10px 10px 6px;cursor:pointer;border-radius:12px;font:inherit}
+.bmain:active{background:var(--fill)}
+.bmain b{display:block;font-family:var(--round);font-size:20px;font-weight:800}
+.bmain span{display:block;font-size:14px;color:var(--muted);margin-top:2px}
+.bmain i{font-style:normal}.bmain i.l{color:var(--lrn)}
+.bmain i.acc.bad{color:var(--again);font-weight:700}.bmain i.acc.warn{color:var(--hard);font-weight:700}.bmain i.acc.ok{color:var(--good);font-weight:700}
+.bstar{appearance:none;border:0;background:transparent;width:44px;height:44px;border-radius:22px;display:grid;place-items:center;cursor:pointer;flex:none;color:var(--muted)}
+.bstar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.bstar[aria-pressed="true"]{color:#F5B400}.bstar[aria-pressed="true"] svg{fill:currentColor}
+.byears{display:flex;flex-wrap:wrap;gap:8px;padding:2px 10px 0}
+.ychip{appearance:none;border:0;cursor:pointer;min-height:36px;padding:0 12px;border-radius:999px;background:var(--fill);color:var(--ink);font:inherit;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.ychip small{font-weight:600;color:var(--muted);margin-left:2px}
+.ychip{position:relative}
+.ychip.due::after{content:"";position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--lrn)}
+details.bmore{margin-top:18px}
+details.bmore summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--muted);padding:6px 2px}
+.fcard .head .cbanca{flex:none;font-weight:700;color:var(--accent);background:color-mix(in srgb, var(--accent) 12%, transparent);padding:1px 8px;border-radius:999px}
