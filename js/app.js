@@ -903,6 +903,7 @@ function back(){
 }
 function refresh(){ const top = NAV[NAV.length - 1]; if (!top) return; if (['home','deck','tags','stats','errors'].includes(top.name)) RENDER[top.name](Object.assign({}, top.params, { back:true })); }
 function show(view, title, small){
+  try { if (LB.open) lbClose(); } catch(e) {}
   A.view = view;
   for (const v of ['home','empty','deck','tags','browse','edit','wrong','study','stats','settings','errors','errdetail','newcard','lesson','mcq','focus','plan']) $(v).hidden = v !== view;
   const root = view === 'home' || view === 'empty';
@@ -1737,7 +1738,7 @@ function isDark(){
 }
 const BASE_CSS = ':host{display:block}' +
   '.card{font-family:Arial,Helvetica,sans-serif;font-size:20px;line-height:1.5;text-align:center;color:#17202B;padding:22px 18px 30px;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}' +
-  'img{max-width:100%;height:auto}table{max-width:100%;border-collapse:collapse}' +
+  'img{max-width:100%;height:auto;cursor:zoom-in}table{max-width:100%;border-collapse:collapse}' +
   '.cloze{font-weight:bold;color:#1F5FBF}.nightMode .cloze{color:#8EC1FF}' +
   'hr#answer{border:0;border-top:1px dashed #C7D0DB;margin:20px 0}.nightMode hr#answer{border-top-color:#3A4656}' +
   'details.hint summary{cursor:pointer;color:#1F5FBF;text-decoration:underline}' +
@@ -2001,6 +2002,125 @@ document.addEventListener('keydown', e => {
   else if (S.side === 'a' && S.mode === 'cram' && (e.key === '1' || e.key === '2')) answer(e.key === '1' ? 1 : 3);
   else if (e.key === 'z' && S.undo.length) undo();
 });
+
+// ---------- imagem ampliada ----------
+// Tocar numa imagem do card abre ela em tela cheia: pinça ou dois toques para dar zoom, arrastar para
+// mover, arrastar para baixo (sem zoom), tocar fora ou Esc para fechar. Com várias imagens, setas trocam.
+const LB = { open:false, list:[], i:0, s:1, x:0, y:0, ptrs:new Map(), pinch:null, pan:null, lastTap:0, moved:false };
+function lbApply(anim){
+  const img = $('lbImg');
+  img.style.transition = anim ? 'transform .2s ease-out' : 'none';
+  img.style.transform = 'translate(' + LB.x + 'px,' + LB.y + 'px) scale(' + LB.s + ')';
+  $('lbView').classList.toggle('zoomed', LB.s > 1.01);
+}
+function lbClamp(){
+  if (LB.s <= 1.01) { LB.s = 1; LB.x = 0; LB.y = 0; return; }
+  const img = $('lbImg'), w = img.offsetWidth * LB.s, h = img.offsetHeight * LB.s, W = innerWidth, H = innerHeight;
+  const mx = Math.max(0, (w - W) / 2 + 40), my = Math.max(0, (h - H) / 2 + 40);
+  LB.x = Math.max(-mx, Math.min(mx, LB.x)); LB.y = Math.max(-my, Math.min(my, LB.y));
+}
+// zoom mantendo parado o ponto (cx, cy) da tela
+function lbZoomAt(ns, cx, cy, anim){
+  ns = Math.max(1, Math.min(6, ns));
+  const ox = cx - innerWidth / 2, oy = cy - innerHeight / 2, k = ns / LB.s;
+  LB.x = ox - (ox - LB.x) * k; LB.y = oy - (oy - LB.y) * k; LB.s = ns;
+  lbClamp(); lbApply(anim);
+}
+function lbShow(i){
+  LB.i = (i + LB.list.length) % LB.list.length;
+  const src = LB.list[LB.i];
+  const img = $('lbImg'); img.src = src.src; img.alt = src.alt || 'Imagem do card';
+  LB.s = 1; LB.x = 0; LB.y = 0; lbApply(false);
+  const many = LB.list.length > 1;
+  $('lbPrev').hidden = $('lbNext').hidden = !many;
+  $('lbCount').hidden = !many; $('lbCount').textContent = (LB.i + 1) + ' / ' + LB.list.length;
+}
+function lbOpen(imgs, start){
+  LB.list = imgs.map(im => ({ src: im.currentSrc || im.src, alt: im.alt })); if (!LB.list.length) return;
+  LB.open = true; LB.back = document.activeElement;
+  $('lbView').hidden = false; document.documentElement.classList.add('lbopen');
+  lbShow(start); $('lbClose').focus({ preventScroll: true });
+}
+function lbClose(){
+  if (!LB.open) return;
+  LB.open = false; LB.ptrs.clear(); LB.pinch = LB.pan = null;
+  $('lbView').hidden = true; $('lbImg').removeAttribute('src'); document.documentElement.classList.remove('lbopen');
+  try { (LB.back && LB.back.focus) ? LB.back.focus({ preventScroll: true }) : host.focus({ preventScroll: true }); } catch(e) {}
+}
+// abre a imagem tocada sem virar o card
+shadow.addEventListener('click', e => {
+  const img = e.target && e.target.closest && e.target.closest('img');
+  if (!img || swipe.moved) return;
+  e.stopPropagation(); e.preventDefault();
+  const all = [...shadow.querySelectorAll('img')].filter(x => x.offsetWidth > 0);
+  lbOpen(all.length ? all : [img], Math.max(0, all.indexOf(img)));
+}, true);
+const lbStage = $('lbStage');
+lbStage.addEventListener('pointerdown', e => {
+  if (e.target.closest('button')) return;
+  lbStage.setPointerCapture(e.pointerId);
+  LB.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  LB.moved = false;
+  if (LB.ptrs.size === 2) {
+    const [a1, b1] = [...LB.ptrs.values()];
+    LB.pinch = { d: Math.hypot(a1.x - b1.x, a1.y - b1.y) || 1, s: LB.s, mx: (a1.x + b1.x) / 2, my: (a1.y + b1.y) / 2, x: LB.x, y: LB.y }; LB.pan = null;
+  } else if (LB.ptrs.size === 1) LB.pan = { sx: e.clientX, sy: e.clientY, x: LB.x, y: LB.y };
+});
+lbStage.addEventListener('pointermove', e => {
+  if (!LB.ptrs.has(e.pointerId)) return;
+  LB.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (LB.pinch && LB.ptrs.size >= 2) {
+    const [a1, b1] = [...LB.ptrs.values()], P = LB.pinch;
+    const ns = Math.max(1, Math.min(6, P.s * Math.hypot(a1.x - b1.x, a1.y - b1.y) / P.d));
+    const mx = (a1.x + b1.x) / 2, my = (a1.y + b1.y) / 2, ox = P.mx - innerWidth / 2, oy = P.my - innerHeight / 2, k = ns / P.s;
+    LB.s = ns; LB.x = ox - (ox - P.x) * k + (mx - P.mx); LB.y = oy - (oy - P.y) * k + (my - P.my);
+    LB.moved = true; lbApply(false); return;
+  }
+  if (LB.pan) {
+    const dx = e.clientX - LB.pan.sx, dy = e.clientY - LB.pan.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 6) LB.moved = true;
+    if (LB.s > 1.01) { LB.x = LB.pan.x + dx; LB.y = LB.pan.y + dy; lbApply(false); }
+    else if (LB.moved) { LB.x = 0; LB.y = Math.max(0, dy); lbApply(false); $('lbView').style.background = 'rgba(0,0,0,' + (1 - Math.min(0.55, LB.y / 500)) + ')'; }
+  }
+});
+function lbUp(e){
+  if (!LB.ptrs.has(e.pointerId)) return;
+  LB.ptrs.delete(e.pointerId);
+  if (LB.ptrs.size >= 1) { const p = [...LB.ptrs.values()][0]; LB.pinch = null; LB.pan = { sx: p.x, sy: p.y, x: LB.x, y: LB.y }; return; }
+  const wasPan = LB.pan; LB.pinch = LB.pan = null; $('lbView').style.background = '';
+  if (LB.s <= 1.01 && LB.y > 110) { lbClose(); return; }
+  if (!LB.moved && e.type === 'pointerup') {
+    const now = Date.now();
+    if (now - LB.lastTap < 300) { LB.lastTap = 0; lbZoomAt(LB.s > 1.01 ? 1 : 2.5, e.clientX, e.clientY, true); return; }
+    LB.lastTap = now;
+    // um toque fora da imagem, sem zoom, fecha
+    if (e.target !== $('lbImg') && LB.s <= 1.01) setTimeout(() => { if (LB.lastTap === now) lbClose(); }, 300);
+    return;
+  }
+  lbClamp(); lbApply(true);
+}
+lbStage.addEventListener('pointerup', lbUp); lbStage.addEventListener('pointercancel', lbUp);
+lbStage.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.ctrlKey) lbZoomAt(LB.s * Math.exp(-e.deltaY * 0.012), e.clientX, e.clientY, false);   // pinça no trackpad do Mac
+  else if (LB.s > 1.01) { LB.x -= e.deltaX; LB.y -= e.deltaY; lbClamp(); lbApply(false); }
+}, { passive: false });
+for (const t of ['gesturestart','gesturechange']) lbStage.addEventListener(t, e => e.preventDefault());
+$('lbClose').addEventListener('click', lbClose);
+$('lbPrev').addEventListener('click', () => lbShow(LB.i - 1));
+$('lbNext').addEventListener('click', () => lbShow(LB.i + 1));
+$('lbZoom').addEventListener('click', () => lbZoomAt(LB.s > 1.01 ? 1 : 2.5, innerWidth / 2, innerHeight / 2, true));
+// com a imagem aberta, o teclado só mexe nela (não responde o card por engano)
+window.addEventListener('keydown', e => {
+  if (!LB.open) return;
+  e.stopImmediatePropagation();
+  if (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter') { e.preventDefault(); lbClose(); }
+  else if (e.key === 'ArrowLeft' && LB.list.length > 1) lbShow(LB.i - 1);
+  else if (e.key === 'ArrowRight' && LB.list.length > 1) lbShow(LB.i + 1);
+  else if (e.key === '+' || e.key === '=') lbZoomAt(LB.s * 1.5, innerWidth / 2, innerHeight / 2, true);
+  else if (e.key === '-') lbZoomAt(LB.s / 1.5, innerWidth / 2, innerHeight / 2, true);
+  else if (e.key === 'Tab') { e.preventDefault(); const f = [...$('lbView').querySelectorAll('button:not([hidden])')]; const i = f.indexOf(document.activeElement); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus(); }
+}, true);
 
 // ---------- swipe ----------
 const fcard = $('fcard');

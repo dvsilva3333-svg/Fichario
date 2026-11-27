@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/fichario.css?v=20261125a">
+<link rel="stylesheet" href="css/fichario.css?v=20261126a">
 </head>
 <body>
 <header class="top">
@@ -379,6 +379,13 @@
 
 <input type="file" id="file" class="filepick" tabindex="-1" aria-hidden="true">
 <input type="file" id="imgFile" class="filepick" accept="image/*" tabindex="-1" aria-hidden="true">
+<div id="lbView" role="dialog" aria-modal="true" aria-label="Imagem ampliada" hidden>
+  <div id="lbStage"><img id="lbImg" alt="" draggable="false"></div>
+  <div class="lbtop"><span id="lbCount" hidden></span><button class="lbbtn" id="lbZoom" aria-label="Aproximar ou afastar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M11 8v6M8 11h6"/></svg></button><button class="lbbtn" id="lbClose" aria-label="Fechar imagem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <button class="lbbtn lbnav" id="lbPrev" aria-label="Imagem anterior" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="lbbtn lbnav" id="lbNext" aria-label="Próxima imagem" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  <p class="lbhint">Pinça ou dois toques para dar zoom · arraste para baixo para fechar</p>
+</div>
 <div id="dropHint" hidden>Solte o arquivo para importar</div>
 <div class="overlay" id="overlay" hidden>
   <div class="box" role="dialog" aria-modal="true" aria-labelledby="ovMsg">
@@ -411,7 +418,7 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/core.js?v=20261125a"></script>
-<script src="js/app.js?v=20261125a"></script>
+<script src="js/core.js?v=20261126a"></script>
+<script src="js/app.js?v=20261126a"></script>
 </body>
 </html>
