@@ -4,6 +4,7 @@ A versão segue MAIOR.MENOR.CORREÇÃO: MENOR sobe a cada leva de funções nova
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 1.11.0 | 01/12/2026 | Apagar pastas (subbaralhos) com cards; toda exclusão pede confirmação numa janela |
 | 1.10.0 | 26/11/2026 | Provas por banca: edições por ano, bancas prioritárias (estrela), acerto por banca e selo da prova no card |
 | 1.9.0 | 26/11/2026 | Estudo filtrado (pasta, caderno de erros, banca, tag, mais errados); lista dos cards mais errados em Buscar; juntar pastas parecidas e mover uma pasta para dentro de outra que já existe |
 | 1.8.0 | 26/11/2026 | Imagem do card abre em tela cheia com zoom |

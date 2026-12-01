@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 const CHANGES = [
+  ['1.11.0', '01/12/2026', 'Apagar pastas (subbaralhos) com cards; toda exclusão pede confirmação numa janela'],
   ['1.10.0', '26/11/2026', 'Provas por banca: edições por ano, bancas prioritárias, acerto por banca e selo da prova no card'],
   ['1.9.0', '26/11/2026', 'Estudo filtrado (pasta, caderno de erros, banca, tag, mais errados), lista dos cards que você mais erra e juntar pastas parecidas'],
   ['1.8.0', '26/11/2026', 'Imagem do card abre em tela cheia com zoom'],
@@ -449,13 +450,69 @@ function openFolderMove(pkg, path){
     RENDER.deck({ pkg, back:true });
   });
 }
+// ---------- confirmação antes de apagar ----------
+// Janela que sempre aparece antes de qualquer exclusão. Começa com o foco em Cancelar;
+// Esc, tocar fora ou Cancelar desistem. Devolve true só se a pessoa tocar no botão vermelho.
+function confirmDelete({ title, message, confirm = 'Apagar', backupTip = false }){
+  return new Promise(resolve => {
+    const box = $('cfm'), prevFocus = document.activeElement;
+    $('cfmTitle').textContent = title;
+    $('cfmMsg').textContent = message || '';
+    $('cfmTip').hidden = !backupTip;
+    $('cfmOk').textContent = confirm;
+    box.hidden = false; document.documentElement.classList.add('lbopen');
+    $('cfmNo').focus({ preventScroll: true });
+    const finish = ok => {
+      box.hidden = true; document.documentElement.classList.remove('lbopen');
+      $('cfmOk').removeEventListener('click', yes); $('cfmNo').removeEventListener('click', no);
+      box.removeEventListener('click', outside); window.removeEventListener('keydown', key, true);
+      try { prevFocus && prevFocus.focus && prevFocus.focus({ preventScroll: true }); } catch(e) {}
+      resolve(ok);
+    };
+    const yes = () => finish(true), no = () => finish(false);
+    const outside = e => { if (e.target === box) finish(false); };
+    const key = e => {
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === $('cfmNo') ? $('cfmOk') : $('cfmNo')).focus(); }
+    };
+    $('cfmOk').addEventListener('click', yes); $('cfmNo').addEventListener('click', no);
+    box.addEventListener('click', outside); window.addEventListener('keydown', key, true);
+  });
+}
+const plural = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
+// Apaga uma pasta inteira: subpastas, cards e as notas que ficarem sem card. O progresso fica
+// guardado, então os cards voltam com o histórico se você importar um .apkg que os tenha.
+async function deleteFolderAll(pkg, path){
+  const p = A.pkgs.get(pkg), k = path.join('::'), now = Date.now();
+  const under = ps => ps === k || ps.startsWith(k + '::');
+  const gone = pkgCards(pkg).filter(c => under(deckPathStr(pkg, c.did)));
+  const goneIds = new Set(gone.map(c => c.id)), nids = new Set(gone.map(c => c.nid));
+  const keepNote = new Set(); for (const c of pkgCards(pkg)) if (!goneIds.has(c.id) && nids.has(c.nid)) keepNote.add(c.nid);
+  const dropNotes = [...nids].filter(n => !keepNote.has(n));
+  p.customDecks = p.customDecks || {};
+  for (const did of Object.keys(p.decks)) {
+    if (!under(p.decks[did].join('::'))) continue;
+    const cd = p.customDecks[did];
+    p.customDecks[did] = { path: p.decks[did], u: now, del: true, anki: !!(cd ? cd.anki : !cd) };
+    delete p.decks[did];
+  }
+  for (const did of Object.keys(p.customDecks)) { const d = p.customDecks[did]; if (!d.del && under(d.path.join('::'))) p.customDecks[did] = { path: d.path, u: now, del: true, anki: !!d.anki }; }
+  await Store.deleteMany('cards', [...goneIds]);
+  await Store.deleteMany('notes', dropNotes);
+  for (const id of goneIds) A.cards.delete(id);
+  A.noteCache.delete(pkg);
+  p.count = pkgCards(pkg).length;
+  await Store.putMany('pkgs', [p]); R.decksDirty = true; scheduleSync();
+  return gone.length;
+}
 function closeFolderSheet(){ $('fsheet').hidden = true; $('fsBody').innerHTML = ''; }
 $('fsheet').addEventListener('click', e => { if (e.target === $('fsheet')) closeFolderSheet(); });
 function openFolderActions(pkg, node){
   const path = node.path; const did = deckIdByPath(pkg, path);
   const k = countsFor(pkgCards(pkg).filter(c => { const ps = deckPathStr(pkg, c.did); return ps === path.join('::') || ps.startsWith(path.join('::') + '::'); }), pkg);
   const due = k.n + k.l + k.r;
-  const canDel = isCustomFolder(pkg, path) && !folderHasCards(pkg, path);
+  const canDel = path.length > 1;
   $('fsHead').textContent = 'Pasta';
   $('fsBody').innerHTML = '<h3 style="margin:0 0 4px">' + esc(path[path.length - 1]) + '</h3><p class="note" style="margin:0 0 14px">' + esc(path.join(' › ')) + '</p><div class="stack" style="margin-top:0">' +
     (node.total ? '<button class="primary" data-fa="study"' + (due ? '' : ' disabled') + '>' + (due ? 'Estudar esta pasta' : 'Nada para hoje nesta pasta') + '</button>' : '') +
@@ -474,8 +531,17 @@ function openFolderActions(pkg, node){
     if (a === 'lesson') { closeFolderSheet(); LS[pkg] = did; return go('lesson', { pkg }); }
     if (a === 'move') return openFolderMove(pkg, path);
     if (a === 'del') {
-      if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Toque de novo para apagar'; return; }
-      await deleteFolder(pkg, path); closeFolderSheet(); toast('Pasta apagada.'); RENDER.deck({ pkg, back:true });
+      const k = path.join('::'), cards = pkgCards(pkg).filter(c => { const ps = deckPathStr(pkg, c.did); return ps === k || ps.startsWith(k + '::'); });
+      const subs = allFolderPaths(pkg).filter(f => f.join('::').startsWith(k + '::')).length;
+      const ok = await confirmDelete({
+        title: 'Apagar a pasta “' + path[path.length - 1] + '”?',
+        message: cards.length ? 'Saem deste aparelho ' + plural(cards.length, 'card', 'cards') + (subs ? ' e ' + plural(subs, 'subpasta', 'subpastas') : '') + '. Não dá para desfazer aqui; o progresso fica guardado e volta se você importar esses cards de novo.' : 'A pasta está vazia' + (subs ? ' (tem ' + plural(subs, 'subpasta', 'subpastas') + ' vazias)' : '') + '.',
+        confirm: cards.length ? 'Apagar pasta e ' + plural(cards.length, 'card', 'cards') : 'Apagar pasta',
+        backupTip: cards.length > 0
+      });
+      if (!ok) return;
+      const n = await deleteFolderAll(pkg, path); closeFolderSheet();
+      toast(n ? 'Pasta apagada, com ' + plural(n, 'card', 'cards') + '.' : 'Pasta apagada.'); RENDER.deck({ pkg, back:true });
     }
   }));
 }
@@ -1269,10 +1335,19 @@ $('taskList').addEventListener('click', e => {
   const id = b.closest('li').dataset.id, t = F.tasks.find(x => x.id === id); if (!t) return;
   if (b.dataset.act === 'check') { t.done = !t.done; const cs = chState(); cs.tasks = Math.max(0, (cs.tasks || 0) + (t.done ? 1 : -1)); if (t.done) checkChallenges(); if (t.done && F.cur === id) { const n = F.tasks.find(x => !x.done); F.cur = n ? n.id : null; } }
   else if (b.dataset.act === 'pick') F.cur = id;
-  else if (b.dataset.act === 'del') { F.tasks = F.tasks.filter(x => x.id !== id); if (F.cur === id) F.cur = null; }
+  else if (b.dataset.act === 'del') {
+    confirmDelete({ title: 'Apagar a tarefa?', message: '“' + t.text + '”' + (t.pomos ? ', com ' + plural(t.pomos, 'ciclo', 'ciclos') + ' registrados' : '') + '.', confirm: 'Apagar tarefa' }).then(ok => {
+      if (!ok) return; F.tasks = F.tasks.filter(x => x.id !== id); if (F.cur === id) F.cur = null; saveFocus(); drawFocus();
+    });
+    return;
+  }
   saveFocus(); drawFocus();
 });
-$('taskClear').addEventListener('click', () => { F.tasks = F.tasks.filter(x => !x.done); saveFocus(); drawFocus(); });
+$('taskClear').addEventListener('click', async () => {
+  const n = F.tasks.filter(x => x.done).length;
+  if (!(await confirmDelete({ title: 'Apagar as tarefas concluídas?', message: 'Saem da lista ' + plural(n, 'tarefa concluída', 'tarefas concluídas') + '.', confirm: 'Apagar ' + n })) ) return;
+  F.tasks = F.tasks.filter(x => !x.done); saveFocus(); drawFocus();
+});
 $('focusBtnHome').addEventListener('click', () => go('focus'));
 $('focusPill').addEventListener('click', () => { if (A.view !== 'focus') go('focus'); });
 setInterval(focusTick, 1000);
@@ -1862,17 +1937,20 @@ $('browseBtn').addEventListener('click', () => go('browse', { pkg: curDeck(), fr
 $('wrongBtnDeck').addEventListener('click', () => go('wrong', { pkg: curDeck(), fresh:true }));
 $('exportBtn').addEventListener('click', () => exportPending(curDeck()));
 $('progressBtn').addEventListener('click', () => exportProgress(curDeck()));
-let delTimer = null;
-function resetDelete(){ clearTimeout(delTimer); $('deleteBtn').textContent = 'Remover este deck do aparelho'; $('deleteBtn').dataset.armed = ''; }
+function resetDelete(){}
 $('deleteBtn').addEventListener('click', async () => {
-  const b = $('deleteBtn');
-  if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Toque de novo para remover'; delTimer = setTimeout(resetDelete, 4000); return; }
-  resetDelete();
-  const pkg = curDeck();
+  const pkg = curDeck(), p = A.pkgs.get(pkg); if (!p) return;
+  const n = pkgCards(pkg).length;
+  const ok = await confirmDelete({
+    title: 'Apagar o deck “' + p.name + '”?',
+    message: 'Saem deste aparelho ' + plural(n, 'card', 'cards') + ', as pastas e as imagens deste deck. Não dá para desfazer aqui; o progresso fica guardado e volta se você importar o deck de novo.',
+    confirm: 'Apagar deck', backupTip: true
+  });
+  if (!ok) return;
   await Store.removePkg(pkg);
   for (const [id, c] of A.cards) if (c.pkg === pkg) A.cards.delete(id);
   A.pkgs.delete(pkg); A.noteCache.delete(pkg);
-  toast('Deck removido. O progresso continua guardado caso você importe de novo.');
+  toast('Deck apagado. O progresso continua guardado caso você importe de novo.');
   go('home', {}, { reset:true });
 });
 
@@ -3862,10 +3940,9 @@ RENDER.errdetail = function(params){
     saveError(e); toast('Registro atualizado.'); back();
   });
   box.querySelectorAll('[data-ecard]').forEach(b => b.addEventListener('click', () => { const c = A.cards.get(b.dataset.ecard); if (c) go('edit', { pkg: c.pkg, nid: c.nid }); }));
-  $('edDel').addEventListener('click', () => {
-    const b = $('edDel');
-    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Toque de novo para apagar'; clearTimeout(errDelTimer); errDelTimer = setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Apagar este registro'; }, 4000); return; }
-    clearTimeout(errDelTimer);
+  $('edDel').addEventListener('click', async () => {
+    const ok = await confirmDelete({ title: 'Apagar este registro?', message: 'Ele sai do caderno de erros' + (e.photo ? ', com a foto da questão' : '') + '. Os cards ligados a ele continuam no deck.', confirm: 'Apagar registro' });
+    if (!ok) return;
     e.del = true; delete e.photo; saveError(e); toast('Registro apagado.'); back();
   });
 };

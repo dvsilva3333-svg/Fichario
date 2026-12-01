@@ -638,3 +638,16 @@ details.ver li span{color:var(--muted);font-size:13px}
 details.bmore{margin-top:18px}
 details.bmore summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--muted);padding:6px 2px}
 .fcard .head .cbanca{flex:none;font-weight:700;color:var(--accent);background:color-mix(in srgb, var(--accent) 12%, transparent);padding:1px 8px;border-radius:999px}
+
+/* ---------- confirmação ---------- */
+.cfm{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);animation:lbin .14s ease-out}
+.cfmbox{width:min(100%,400px);background:var(--paper);color:var(--ink);border-radius:20px;padding:22px 20px 18px;box-shadow:0 24px 60px -20px rgba(0,0,0,.5)}
+.cfmbox h2{margin:0 0 8px;font-family:var(--round);font-size:21px;line-height:1.2;overflow-wrap:anywhere}
+.cfmbox p{margin:0 0 12px;color:var(--muted);font-size:15px}
+.cfmtip{background:var(--fill);border-radius:12px;padding:10px 12px}
+.cfmtip b{color:var(--ink)}
+.cfmbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.cfmbtns button{min-height:50px;border-radius:12px;font-size:16px;font-weight:700;padding:10px}
+.cfmok{appearance:none;border:0;background:var(--again);color:#fff;cursor:pointer}
+.cfmok:active{filter:brightness(.92)}
+@media (prefers-reduced-motion: reduce){.cfm{animation:none}}
