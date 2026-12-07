@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.13.2';
+const APP_VERSION = '1.13.3';
 const CHANGES = [
+  ['1.13.3', '07/12/2026', 'Novos primeiro: novos, depois vermelhos, depois verdes. Vermelhos primeiro: vermelhos, depois novos, depois verdes. Contador volta a ser o do Anki'],
   ['1.13.2', '07/12/2026', 'No estudo, o número vermelho mostra só os que dá para fazer agora; os que voltam daqui a pouco aparecem à parte'],
   ['1.13.1', '07/12/2026', 'Vermelhos primeiro agora traz todos os vermelhos do dia logo de cara; Misturado alterna de verdade entre os tipos'],
   ['1.13.0', '07/12/2026', 'Ordem da revisão: padrão, novos primeiro, vermelhos primeiro ou tudo misturado'],
@@ -2337,33 +2338,35 @@ function pick(){
   const notLast = arr => (arr.length > 1 && arr[0].id === S.lastId) ? arr[1] : arr[0];
   let card = null, kind = null;
   const ord = studyOrder();
-  // Nos modos escolhidos, os vermelhos do dia que ainda não apareceram nesta sessão podem vir antes da hora.
-  // Os que você já respondeu agora seguem o intervalo curto deles (senão o mesmo card voltaria sem parar).
   lrnAhead.sort(byDue);
-  const reds = lrnNow.concat(lrnSoon, ord === 'std' || ord === 'new' ? [] : lrnAhead);
-  if (ord === 'red' && reds.length) { card = notLast(reds); kind = 'l'; }
-  else if (ord === 'new' && lrnNow.length) { card = notLast(lrnNow); kind = 'l'; }
-  else if (ord === 'new' && nw.length) { card = nw[0]; kind = 'n'; }
-  else if (ord === 'mix' && (reds.length || rev.length || nw.length)) {
-    // tudo junto: sorteia o tipo (novo, vermelho, verde) e depois um card dele, sem repetir o último
-    const groups = [[reds, 'l'], [rev, 'r'], [nw, 'n']].map(([arr, k]) => [arr.length > 1 ? arr.filter(x => x.id !== S.lastId) : arr, k]).filter(([arr]) => arr.length);
+  // Novos primeiro:     novos → vermelhos → verdes
+  // Vermelhos primeiro: vermelhos → novos → verdes (os vermelhos de hoje que ainda não apareceram nesta sessão vêm já)
+  // Misturado:          sorteia o tipo a cada card
+  // um vermelho que você acabou de responder nesta sessão só volta quando der a hora dele (não repete na sequência)
+  const fresh = c => !S.seen || !S.seen.has(c.id);
+  const redsNear = lrnNow.concat(lrnSoon.filter(fresh)), redsAll = redsNear.concat(lrnAhead);
+  if (ord === 'new') {
+    if (nw.length) { card = nw[0]; kind = 'n'; }
+    else if (redsNear.length) { card = notLast(redsNear); kind = 'l'; }
+    else if (rev.length) { card = notLast(rev); kind = 'r'; }
+  } else if (ord === 'red') {
+    if (redsAll.length) { card = notLast(redsAll); kind = 'l'; }
+    else if (nw.length) { card = nw[0]; kind = 'n'; }
+    else if (rev.length) { card = notLast(rev); kind = 'r'; }
+  } else if (ord === 'mix' && (lrnNow.length || lrnAhead.length || rev.length || nw.length)) {
+    const groups = [[lrnNow.concat(lrnAhead), 'l'], [rev, 'r'], [nw, 'n']].map(([arr, k]) => [arr.length > 1 ? arr.filter(x => x.id !== S.lastId) : arr, k]).filter(([arr]) => arr.length);
     const [arr, k] = groups[Math.floor(Math.random() * groups.length)];
     card = arr[Math.floor(Math.random() * arr.length)]; kind = k;
   }
-  else if (lrnNow.length) { card = notLast(lrnNow); kind = 'l'; }
-  else if (rev.length || nw.length) {
-    const every = nw.length ? Math.max(1, Math.floor(rev.length / nw.length)) : Infinity;
-    if (!rev.length || (nw.length && S.revSinceNew >= every)) { card = nw[0]; kind = 'n'; }
-    else { card = notLast(rev); kind = 'r'; }
+  if (!card) {   // padrão do Anki (e o que sobrar dos outros modos)
+    if (lrnNow.length) { card = notLast(lrnNow); kind = 'l'; }
+    else if (rev.length || nw.length) {
+      const every = nw.length ? Math.max(1, Math.floor(rev.length / nw.length)) : Infinity;
+      if (!rev.length || (nw.length && S.revSinceNew >= every)) { card = nw[0]; kind = 'n'; }
+      else { card = notLast(rev); kind = 'r'; }
+    }
+    else if (lrnSoon.length) { card = lrnSoon[0]; kind = 'l'; }
   }
-  else if (lrnSoon.length) { card = lrnSoon[0]; kind = 'l'; }
-  // vermelho = o que dá para fazer agora; os que estão no intervalo curto aparecem à parte,
-  // assim o número cai quando você responde (e volta a subir quando o card retorna)
-  const totalRed = counts.l;
-  const early = ord === 'red' || ord === 'mix' ? lrnAhead : [];
-  let ready = lrnNow.length + early.length;
-  if (kind === 'l' && card && !lrnNow.includes(card) && !early.includes(card)) ready++;   // card adiantado que está na tela
-  counts.l = Math.min(ready, totalRed); counts.w = totalRed - counts.l;
   return { card, kind, counts, waitUntil: lrnLater < Infinity ? lrnLater : null };
 }
 const ORDERS = { std: 'Padrão', new: 'Novos primeiro', red: 'Vermelhos primeiro', mix: 'Tudo misturado' };
@@ -2379,8 +2382,8 @@ function drawOrder(k){
   if (k.r) parts.push('<b class="cr">' + plural(k.r, 'verde', 'verdes') + '</b>');
   const all = parts.join(', ').replace(/, ([^,]*)$/, ' e $1');
   $('ordHint').innerHTML = !parts.length ? '' :
-    o === 'new' ? (k.n ? 'Os novos vêm antes de tudo. Os que você errar voltam logo, como sempre.' : 'Hoje não tem novos: segue a ordem padrão.') :
-    o === 'red' ? (k.l ? 'Todos os vermelhos de hoje vêm primeiro, mesmo os que ainda iam esperar. Depois, o resto.' : 'Hoje não tem vermelhos: segue a ordem padrão.') :
+    o === 'new' ? (k.n ? 'Primeiro todos os novos, depois os vermelhos e por último os verdes.' : 'Hoje não tem novos: vermelhos e depois verdes.') :
+    o === 'red' ? (k.l ? 'Primeiro os vermelhos, depois os novos e por último os verdes.' : 'Hoje não tem vermelhos: novos e depois verdes.') :
     o === 'mix' ? 'Sorteia a cada card entre novos, vermelhos e verdes, então os tipos se alternam.' :
     'Como no Anki: vermelhos quando chegam na hora, e os novos espalhados entre os verdes.';
   $('ordSum').innerHTML = all ? 'Hoje: ' + all : '';
@@ -2392,7 +2395,6 @@ for (const i of document.querySelectorAll('input[name=ord]')) i.addEventListener
 function headHtml(counts, kind){
   if (S.mode === 'cram') return '<span class="cramleft">Revisão extra, ' + S.queue.length + (S.queue.length === 1 ? ' card restante' : ' cards restantes') + '</span>';
   const sub = [];
-  if (counts && counts.w) sub.push('<span class="waitred">+' + counts.w + (counts.w === 1 ? ' vermelho volta' : ' vermelhos voltam') + ' em instantes</span>');
   if (studyOrder() !== 'std') sub.push('<span class="ordtag">' + ORDERS[studyOrder()] + '</span>');
   return '<div class="counts">' + countsHtml(counts, kind) + '</div>' + (sub.length ? '<div class="headsub">' + sub.join('') + '</div>' : '');
 }
