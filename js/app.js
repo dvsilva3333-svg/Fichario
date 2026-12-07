@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.13.1';
 const CHANGES = [
+  ['1.13.1', '07/12/2026', 'Vermelhos primeiro agora traz todos os vermelhos do dia logo de cara; Misturado alterna de verdade entre os tipos'],
   ['1.13.0', '07/12/2026', 'Ordem da revisão: padrão, novos primeiro, vermelhos primeiro ou tudo misturado'],
   ['1.12.0', '07/12/2026', 'Mover um deck para dentro de outro, pôr um deck numa pasta nova e tirar uma pasta para virar deck próprio'],
   ['1.11.0', '01/12/2026', 'Apagar pastas (subbaralhos) com cards; toda exclusão pede confirmação numa janela'],
@@ -2306,7 +2307,7 @@ RENDER.study = function(params){
     if (S.card) showSpecific(S.card, true); else nextCard();
     return;
   }
-  Object.assign(S, { mode: params.cram ? 'cram' : 'normal', pkg: p.id, path: params.path || null, tag: params.tag || null, undo: [], revSinceNew: 0, lastId: null, reviewed: 0, xpGain: 0, misses: {}, cramOk: 0, cramSeen: 0, doneShown: false, card: null });
+  Object.assign(S, { mode: params.cram ? 'cram' : 'normal', pkg: p.id, path: params.path || null, tag: params.tag || null, undo: [], revSinceNew: 0, lastId: null, reviewed: 0, seen: new Set(), xpGain: 0, misses: {}, cramOk: 0, cramSeen: 0, doneShown: false, card: null });
   S.cards = pkgCards(p.id).filter(c => !c.susp && inPath(c, p, S.path) && (!S.tag || hasTag(c, S.tag)) && (!params.leech || isLeech(c)) && (!params.banca || matchBanca(c, params.banca)));
   if (S.mode === 'cram' && !S.cards.length) { toast('Nenhum card nesse filtro.'); }
   if (S.mode === 'cram') { S.queue = S.cards.slice(); for (let i = S.queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [S.queue[i], S.queue[j]] = [S.queue[j], S.queue[i]]; } }
@@ -2317,14 +2318,14 @@ RENDER.study = function(params){
 function endStudy(){ clearTimeout(S.waitTimer); renderBar(null); S.card = null; S.doneShown = false; }
 function pick(){
   const now = Date.now(), cutoff = nextCutoff(now);
-  const lrnNow = [], lrnSoon = [], rev = []; let nw = []; let lrnLater = Infinity, lrnToday = 0;
+  const lrnNow = [], lrnSoon = [], rev = [], lrnAhead = []; let nw = []; let lrnLater = Infinity, lrnToday = 0;
   for (const c of S.cards) {
     const st = A.states.get(c.id);
     if (!st || st.st === 0) { nw.push(c); continue; }
     if (st.st === 2) { if (st.d < cutoff) rev.push(c); continue; }
     if (st.d <= now) lrnNow.push(c);
     else if (st.d <= now + LEARN_AHEAD) lrnSoon.push(c);
-    else if (st.d < cutoff) { lrnLater = Math.min(lrnLater, st.d); lrnToday++; }
+    else if (st.d < cutoff) { lrnLater = Math.min(lrnLater, st.d); lrnToday++; if (!S.seen || !S.seen.has(c.id)) lrnAhead.push(c); }
   }
   const left = Math.max(0, A.prefs.newPerDay - newDone(S.pkg));
   nw.sort((a, b) => a.pos - b.pos); nw = nw.slice(0, left);
@@ -2335,14 +2336,18 @@ function pick(){
   const notLast = arr => (arr.length > 1 && arr[0].id === S.lastId) ? arr[1] : arr[0];
   let card = null, kind = null;
   const ord = studyOrder();
-  if (ord === 'red' && (lrnNow.length || lrnSoon.length)) { card = lrnNow.length ? notLast(lrnNow) : lrnSoon[0]; kind = 'l'; }
+  // Nos modos escolhidos, os vermelhos do dia que ainda não apareceram nesta sessão podem vir antes da hora.
+  // Os que você já respondeu agora seguem o intervalo curto deles (senão o mesmo card voltaria sem parar).
+  lrnAhead.sort(byDue);
+  const reds = lrnNow.concat(lrnSoon, ord === 'std' || ord === 'new' ? [] : lrnAhead);
+  if (ord === 'red' && reds.length) { card = notLast(reds); kind = 'l'; }
   else if (ord === 'new' && lrnNow.length) { card = notLast(lrnNow); kind = 'l'; }
   else if (ord === 'new' && nw.length) { card = nw[0]; kind = 'n'; }
-  else if (ord === 'mix' && (lrnNow.length || rev.length || nw.length)) {
-    // tudo junto: sorteia entre o que está pronto, sem repetir o último card
-    const pool = lrnNow.map(x => [x, 'l']).concat(rev.map(x => [x, 'r']), nw.map(x => [x, 'n']));
-    const opts = pool.length > 1 ? pool.filter(([x]) => x.id !== S.lastId) : pool;
-    [card, kind] = opts[Math.floor(Math.random() * opts.length)];
+  else if (ord === 'mix' && (reds.length || rev.length || nw.length)) {
+    // tudo junto: sorteia o tipo (novo, vermelho, verde) e depois um card dele, sem repetir o último
+    const groups = [[reds, 'l'], [rev, 'r'], [nw, 'n']].map(([arr, k]) => [arr.length > 1 ? arr.filter(x => x.id !== S.lastId) : arr, k]).filter(([arr]) => arr.length);
+    const [arr, k] = groups[Math.floor(Math.random() * groups.length)];
+    card = arr[Math.floor(Math.random() * arr.length)]; kind = k;
   }
   else if (lrnNow.length) { card = notLast(lrnNow); kind = 'l'; }
   else if (rev.length || nw.length) {
@@ -2367,8 +2372,8 @@ function drawOrder(k){
   const all = parts.join(', ').replace(/, ([^,]*)$/, ' e $1');
   $('ordHint').innerHTML = !parts.length ? '' :
     o === 'new' ? (k.n ? 'Os novos vêm antes de tudo. Os que você errar voltam logo, como sempre.' : 'Hoje não tem novos: segue a ordem padrão.') :
-    o === 'red' ? (k.l ? 'Os vermelhos (que você errou ou está aprendendo) vêm antes. Depois, o resto.' : 'Nenhum vermelho pronto agora: segue a ordem padrão.') :
-    o === 'mix' ? 'Novos, vermelhos e verdes sorteados juntos.' :
+    o === 'red' ? (k.l ? 'Todos os vermelhos de hoje vêm primeiro, mesmo os que ainda iam esperar. Depois, o resto.' : 'Hoje não tem vermelhos: segue a ordem padrão.') :
+    o === 'mix' ? 'Sorteia a cada card entre novos, vermelhos e verdes, então os tipos se alternam.' :
     'Como no Anki: vermelhos quando chegam na hora, e os novos espalhados entre os verdes.';
   $('ordSum').innerHTML = all ? 'Hoje: ' + all : '';
 }
@@ -2491,7 +2496,7 @@ function answer(g){
   if (S.undo.length > 30) S.undo.shift();
   $('undoBtn').disabled = false;
   setState(S.card.id, st);
-  S.lastId = S.card.id; S.reviewed++;
+  S.lastId = S.card.id; S.reviewed++; (S.seen || (S.seen = new Set())).add(S.card.id);
   nextCard();
 }
 function undo(){

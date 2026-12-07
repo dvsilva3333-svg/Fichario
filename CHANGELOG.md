@@ -4,6 +4,7 @@ A versão segue MAIOR.MENOR.CORREÇÃO: MENOR sobe a cada leva de funções nova
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 1.13.1 | 07/12/2026 | Vermelhos primeiro traz todos os vermelhos do dia logo de cara; Misturado alterna entre os tipos |
 | 1.13.0 | 07/12/2026 | Ordem da revisão no deck: padrão (Anki), novos primeiro, vermelhos primeiro ou tudo misturado |
 | 1.12.0 | 07/12/2026 | Mover um deck para dentro de outro, pôr um deck numa pasta nova e tirar uma pasta para virar deck próprio, levando progresso e histórico |
 | 1.11.0 | 01/12/2026 | Apagar pastas (subbaralhos) com cards; toda exclusão pede confirmação numa janela |
