@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.13.0';
 const CHANGES = [
+  ['1.13.0', '07/12/2026', 'Ordem da revisão: padrão, novos primeiro, vermelhos primeiro ou tudo misturado'],
   ['1.12.0', '07/12/2026', 'Mover um deck para dentro de outro, pôr um deck numa pasta nova e tirar uma pasta para virar deck próprio'],
   ['1.11.0', '01/12/2026', 'Apagar pastas (subbaralhos) com cards; toda exclusão pede confirmação numa janela'],
   ['1.10.0', '26/11/2026', 'Provas por banca: edições por ano, bancas prioritárias, acerto por banca e selo da prova no card'],
@@ -798,7 +799,7 @@ async function pullAll(){
   if (p.exists) {
     const d = p.data() || {};
     if ((d.u || 0) > (A.prefs.u || 0)) {
-      A.prefs = { retention: d.retention || 0.9, newPerDay: d.newPerDay == null ? 20 : d.newPerDay, colors: d.colors || A.prefs.colors || null, u: d.u };
+      A.prefs = Object.assign({}, A.prefs, { retention: d.retention || 0.9, newPerDay: d.newPerDay == null ? 20 : d.newPerDay, colors: d.colors || A.prefs.colors || null, u: d.u });
       if (d.daily && d.daily.day) A.daily = d.daily;
       await Store.kvSet('prefs', A.prefs); await Store.kvSet('daily', A.daily);
       makeFsrs();
@@ -2064,6 +2065,7 @@ RENDER.deck = function(params){
   const k = countsFor(pkgCards(p.id), p.id);
   const has = k.n + k.l + k.r;
   $('studyAllBtn').disabled = !has; $('studyAllBtn').textContent = has ? 'Estudar' : 'Nada para hoje';
+  $('orderBox').hidden = !has; if (has) drawOrder(k);
   drawTree(p.id, tree);
   drawSimilar(p.id);
   { const bt = bancaTree(p.id), nb = [...bt.keys()].filter(Boolean).length, due = [...bt.values()].filter(e => e.b).reduce((s, e) => s + e.due, 0);
@@ -2332,7 +2334,17 @@ function pick(){
   const counts = { n: nw.length, l: lrnNow.length + lrnSoon.length + lrnToday, r: rev.length };
   const notLast = arr => (arr.length > 1 && arr[0].id === S.lastId) ? arr[1] : arr[0];
   let card = null, kind = null;
-  if (lrnNow.length) { card = notLast(lrnNow); kind = 'l'; }
+  const ord = studyOrder();
+  if (ord === 'red' && (lrnNow.length || lrnSoon.length)) { card = lrnNow.length ? notLast(lrnNow) : lrnSoon[0]; kind = 'l'; }
+  else if (ord === 'new' && lrnNow.length) { card = notLast(lrnNow); kind = 'l'; }
+  else if (ord === 'new' && nw.length) { card = nw[0]; kind = 'n'; }
+  else if (ord === 'mix' && (lrnNow.length || rev.length || nw.length)) {
+    // tudo junto: sorteia entre o que está pronto, sem repetir o último card
+    const pool = lrnNow.map(x => [x, 'l']).concat(rev.map(x => [x, 'r']), nw.map(x => [x, 'n']));
+    const opts = pool.length > 1 ? pool.filter(([x]) => x.id !== S.lastId) : pool;
+    [card, kind] = opts[Math.floor(Math.random() * opts.length)];
+  }
+  else if (lrnNow.length) { card = notLast(lrnNow); kind = 'l'; }
   else if (rev.length || nw.length) {
     const every = nw.length ? Math.max(1, Math.floor(rev.length / nw.length)) : Infinity;
     if (!rev.length || (nw.length && S.revSinceNew >= every)) { card = nw[0]; kind = 'n'; }
@@ -2341,9 +2353,32 @@ function pick(){
   else if (lrnSoon.length) { card = lrnSoon[0]; kind = 'l'; }
   return { card, kind, counts, waitUntil: lrnLater < Infinity ? lrnLater : null };
 }
+const ORDERS = { std: 'Padrão', new: 'Novos primeiro', red: 'Vermelhos primeiro', mix: 'Tudo misturado' };
+function studyOrder(){ const o = A.prefs && A.prefs.studyOrder; return ORDERS[o] ? o : 'std'; }
+function drawOrder(k){
+  const o = studyOrder();
+  for (const i of document.querySelectorAll('input[name=ord]')) i.checked = i.value === o;
+  $('ordN').textContent = k.n ? k.n + (k.n === 1 ? ' hoje' : ' hoje') : 'nenhum';
+  $('ordL').textContent = k.l ? k.l + ' hoje' : 'nenhum';
+  const parts = [];
+  if (k.n) parts.push('<b class="cn">' + plural(k.n, 'novo', 'novos') + '</b>');
+  if (k.l) parts.push('<b class="cl">' + plural(k.l, 'vermelho', 'vermelhos') + '</b>');
+  if (k.r) parts.push('<b class="cr">' + plural(k.r, 'verde', 'verdes') + '</b>');
+  const all = parts.join(', ').replace(/, ([^,]*)$/, ' e $1');
+  $('ordHint').innerHTML = !parts.length ? '' :
+    o === 'new' ? (k.n ? 'Os novos vêm antes de tudo. Os que você errar voltam logo, como sempre.' : 'Hoje não tem novos: segue a ordem padrão.') :
+    o === 'red' ? (k.l ? 'Os vermelhos (que você errou ou está aprendendo) vêm antes. Depois, o resto.' : 'Nenhum vermelho pronto agora: segue a ordem padrão.') :
+    o === 'mix' ? 'Novos, vermelhos e verdes sorteados juntos.' :
+    'Como no Anki: vermelhos quando chegam na hora, e os novos espalhados entre os verdes.';
+  $('ordSum').innerHTML = all ? 'Hoje: ' + all : '';
+}
+for (const i of document.querySelectorAll('input[name=ord]')) i.addEventListener('change', () => {
+  A.prefs.studyOrder = i.value; savePrefs();
+  const p = A.pkgs.get(curDeck()); if (p) drawOrder(countsFor(pkgCards(p.id), p.id));
+});
 function headHtml(counts, kind){
   if (S.mode === 'cram') return '<span class="cramleft">Revisão extra, ' + S.queue.length + (S.queue.length === 1 ? ' card restante' : ' cards restantes') + '</span>';
-  return '<div class="counts">' + countsHtml(counts, kind) + '</div>';
+  return '<div class="counts">' + countsHtml(counts, kind) + '</div>' + (studyOrder() !== 'std' ? '<span class="ordtag">' + ORDERS[studyOrder()] + '</span>' : '');
 }
 async function nextCard(){
   clearTimeout(S.waitTimer);

@@ -651,3 +651,23 @@ details.bmore summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--
 .cfmok{appearance:none;border:0;background:var(--again);color:#fff;cursor:pointer}
 .cfmok:active{filter:brightness(.92)}
 @media (prefers-reduced-motion: reduce){.cfm{animation:none}}
+
+/* ordem da revisão */
+.order{border:0;margin:6px 0 4px;padding:0;min-width:0}
+.order legend{font-size:13px;font-weight:600;color:var(--muted);padding:0;margin:0 0 6px 2px;text-transform:uppercase;letter-spacing:.04em}
+.ordseg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.ordseg label{display:block;cursor:pointer;min-width:0}
+.ordseg input{position:absolute;opacity:0;pointer-events:none}
+.ordseg span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:6px 4px;border-radius:10px;border:1.5px solid var(--line);background:var(--field);text-align:center}
+.ordseg b{display:flex;align-items:center;gap:4px;font-size:13.5px;font-weight:600;white-space:nowrap}
+.ordseg small{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.ordseg input:checked + span{border-color:var(--accent);background:var(--paper);box-shadow:0 0 0 1px var(--accent) inset}
+.ordseg input:checked + span b{color:var(--accent)}
+.ordseg input:focus-visible + span{outline:3px solid var(--accent);outline-offset:2px}
+.order .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.order .dot.dn{background:var(--new)} .order .dot.dl{background:var(--lrn)}
+.ordsum{margin:8px 2px 0;font-size:14px}
+.ordsum .cn{color:var(--new)} .ordsum .cl{color:var(--lrn)} .ordsum .cr{color:var(--rev)}
+.ordhint{margin:2px 2px 0;font-size:13px;color:var(--muted)}
+.ordtag{display:block;text-align:center;font-size:12px;color:var(--muted);margin-top:2px}
+@media (max-width:379px){.ordseg{gap:4px}.ordseg b{font-size:12.5px}.ordseg small{font-size:11px}.order .dot{width:7px;height:7px}}
