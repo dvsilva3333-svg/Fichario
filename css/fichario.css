@@ -97,7 +97,7 @@ ol.how li{margin:6px 0}
 .note{font-size:14px;color:var(--muted);margin:10px 2px 0}
 
 /* study */
-.studyhead{display:flex;align-items:center;justify-content:center;gap:22px;margin:4px 0 12px;min-height:30px}
+.studyhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 22px;margin:4px 0 12px;min-height:30px}
 .studyhead .counts{font-size:20px;gap:22px}
 .studyhead .counts span{padding-bottom:2px;border-bottom:2px solid transparent}
 .studyhead .counts span.cur{border-bottom-color:currentColor}
@@ -669,5 +669,7 @@ details.bmore summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--
 .ordsum{margin:8px 2px 0;font-size:14px}
 .ordsum .cn{color:var(--new)} .ordsum .cl{color:var(--lrn)} .ordsum .cr{color:var(--rev)}
 .ordhint{margin:2px 2px 0;font-size:13px;color:var(--muted)}
-.ordtag{display:table;margin:4px auto 0;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;color:var(--accent);background:var(--field);border:1px solid var(--line)}
+.ordtag{display:inline-block;margin:0;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;color:var(--accent);background:var(--field);border:1px solid var(--line)}
 @media (max-width:379px){.ordseg{gap:4px}.ordseg b{font-size:12.5px}.ordseg small{font-size:11px}.order .dot{width:7px;height:7px}}
+.headsub{flex-basis:100%;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 10px}
+.waitred{font-size:12.5px;color:var(--muted)}

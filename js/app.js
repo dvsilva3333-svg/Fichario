@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.13.1';
+const APP_VERSION = '1.13.2';
 const CHANGES = [
+  ['1.13.2', '07/12/2026', 'No estudo, o número vermelho mostra só os que dá para fazer agora; os que voltam daqui a pouco aparecem à parte'],
   ['1.13.1', '07/12/2026', 'Vermelhos primeiro agora traz todos os vermelhos do dia logo de cara; Misturado alterna de verdade entre os tipos'],
   ['1.13.0', '07/12/2026', 'Ordem da revisão: padrão, novos primeiro, vermelhos primeiro ou tudo misturado'],
   ['1.12.0', '07/12/2026', 'Mover um deck para dentro de outro, pôr um deck numa pasta nova e tirar uma pasta para virar deck próprio'],
@@ -2356,6 +2357,13 @@ function pick(){
     else { card = notLast(rev); kind = 'r'; }
   }
   else if (lrnSoon.length) { card = lrnSoon[0]; kind = 'l'; }
+  // vermelho = o que dá para fazer agora; os que estão no intervalo curto aparecem à parte,
+  // assim o número cai quando você responde (e volta a subir quando o card retorna)
+  const totalRed = counts.l;
+  const early = ord === 'red' || ord === 'mix' ? lrnAhead : [];
+  let ready = lrnNow.length + early.length;
+  if (kind === 'l' && card && !lrnNow.includes(card) && !early.includes(card)) ready++;   // card adiantado que está na tela
+  counts.l = Math.min(ready, totalRed); counts.w = totalRed - counts.l;
   return { card, kind, counts, waitUntil: lrnLater < Infinity ? lrnLater : null };
 }
 const ORDERS = { std: 'Padrão', new: 'Novos primeiro', red: 'Vermelhos primeiro', mix: 'Tudo misturado' };
@@ -2383,7 +2391,10 @@ for (const i of document.querySelectorAll('input[name=ord]')) i.addEventListener
 });
 function headHtml(counts, kind){
   if (S.mode === 'cram') return '<span class="cramleft">Revisão extra, ' + S.queue.length + (S.queue.length === 1 ? ' card restante' : ' cards restantes') + '</span>';
-  return '<div class="counts">' + countsHtml(counts, kind) + '</div>' + (studyOrder() !== 'std' ? '<span class="ordtag">' + ORDERS[studyOrder()] + '</span>' : '');
+  const sub = [];
+  if (counts && counts.w) sub.push('<span class="waitred">+' + counts.w + (counts.w === 1 ? ' vermelho volta' : ' vermelhos voltam') + ' em instantes</span>');
+  if (studyOrder() !== 'std') sub.push('<span class="ordtag">' + ORDERS[studyOrder()] + '</span>');
+  return '<div class="counts">' + countsHtml(counts, kind) + '</div>' + (sub.length ? '<div class="headsub">' + sub.join('') + '</div>' : '');
 }
 async function nextCard(){
   clearTimeout(S.waitTimer);
