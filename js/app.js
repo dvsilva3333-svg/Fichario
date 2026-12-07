@@ -174,7 +174,7 @@ const A = {
   prefs: { retention: 0.9, newPerDay: 20, colors: null, u: 0 },
   daily: { day: '', n: {} },
   stats: {},
-  fsrs: null, view: 'home', noteCache: new Map()
+  fsrs: null, view: 'home', noteCache: new Map(), aliases: {}
 };
 const dayKey = t => C.dayKeyOf(t || Date.now());
 function dayStart(t){ const d = new Date((t || Date.now()) - ROLLOVER_H * 3600e3); d.setHours(0,0,0,0); return d.getTime() + ROLLOVER_H * 3600e3; }
@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const CHANGES = [
+  ['1.12.0', '07/12/2026', 'Mover um deck para dentro de outro, pôr um deck numa pasta nova e tirar uma pasta para virar deck próprio'],
   ['1.11.0', '01/12/2026', 'Apagar pastas (subbaralhos) com cards; toda exclusão pede confirmação numa janela'],
   ['1.10.0', '26/11/2026', 'Provas por banca: edições por ano, bancas prioritárias, acerto por banca e selo da prova no card'],
   ['1.9.0', '26/11/2026', 'Estudo filtrado (pasta, caderno de erros, banca, tag, mais errados), lista dos cards que você mais erra e juntar pastas parecidas'],
@@ -425,7 +426,9 @@ function openFolderMove(pkg, path){
   $('fsBody').innerHTML =
     '<p class="note" style="margin:0 0 12px">' + esc(path.join(' › ')) + '</p>' +
     '<label for="fmParent" style="font-weight:700">Dentro de</label><select class="inp" id="fmParent">' +
-      options.map((o, i) => '<option value="' + i + '"' + (o.join('::') === cur ? ' selected' : '') + '>' + esc('\u2003'.repeat(o.length - 1) + o[o.length - 1]) + '</option>').join('') + '</select>' +
+      '<optgroup label="Neste deck">' + options.map((o, i) => '<option value="' + i + '"' + (o.join('::') === cur ? ' selected' : '') + '>' + esc('\u2003'.repeat(o.length - 1) + o[o.length - 1]) + '</option>').join('') + '</optgroup>' +
+      [...A.pkgs.values()].filter(x => x.id !== pkg).map(o => '<optgroup label="Em outro deck: ' + esc(o.name) + '">' + allFolderPaths(o.id).map(f => '<option value="x' + o.id + '|' + esc(f.join('::')) + '">' + esc('\u2003'.repeat(f.length - 1) + f[f.length - 1]) + '</option>').join('') + '</optgroup>').join('') +
+      '<optgroup label="Fora deste deck"><option value="new">Virar um deck separado</option></optgroup></select>' +
     '<label for="fmName" style="display:block;font-weight:700;margin-top:14px">Nome</label><input class="inp" id="fmName" value="' + esc(path[path.length - 1]) + '" autocomplete="off">' +
     '<p class="note" style="margin-top:6px">Para criar níveis novos no caminho, use /. Ex.: Ginecologia e Obstetrícia / Ginecologia / Vulvovaginites</p>' +
     '<p class="note" style="margin-top:6px">Subpastas e cards vão junto. No Anki do computador, a mudança entra pelo botão "Exportar progresso e pastas" do deck.</p>' +
@@ -433,6 +436,18 @@ function openFolderMove(pkg, path){
   $('fsheet').hidden = false;
   $('fmCancel').addEventListener('click', closeFolderSheet);
   $('fmGo').addEventListener('click', async () => {
+    const sel = $('fmParent').value;
+    if (sel === 'new' || sel[0] === 'x') {
+      const nm = $('fmName').value.trim().replace(/\s*(::|\/)\s*/g, ' ') || path[path.length - 1];
+      try {
+        const r = sel === 'new' ? await moveSubtree(pkg, path, null, [], nm, nm)
+          : await moveSubtree(pkg, path, sel.slice(1, sel.indexOf('|')), sel.slice(sel.indexOf('|') + 1).split('::'), null, nm);
+        closeFolderSheet();
+        toast(nm + (sel === 'new' ? ' virou um deck separado' : ' foi para ' + A.pkgs.get(r.pkg).name) + ' (' + plural(r.moved, 'card', 'cards') + ').' + (r.left ? ' ' + plural(r.left, 'card ficou', 'cards ficaram') + ' porque divide a nota com cards de outras pastas.' : ''));
+        RENDER.deck({ pkg, back: true });
+      } catch(e) { toast((e && e.message) || 'Não consegui mover.'); }
+      return;
+    }
     const parts = $('fmName').value.split(/\s*(?:\/|::)\s*/).map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
     if (!parts.length) { toast('Dê um nome para a pasta.'); return; }
     const dest = options[Number($('fmParent').value)] || [];
@@ -1793,6 +1808,142 @@ $('bancaBody').addEventListener('click', e => {
 });
 $('bancasBtn').addEventListener('click', () => go('bancas', { pkg: curDeck() }));
 
+// ---------- mover entre decks ----------
+// Leva uma pasta (ou o deck inteiro) para dentro de outro deck, ou para um deck novo.
+// Cards, notas, imagens, progresso e histórico vão junto. Quando é o deck inteiro, fica
+// guardado um apelido: um .apkg importado depois com o nome antigo cai no lugar novo.
+//   sp/srcPath: de onde sai (srcPath = [nome do deck] para o deck inteiro)
+//   dp/dstPath: deck e pasta de destino; dp = null cria um deck novo chamado newName
+//   rootName: nome que a pasta levada passa a ter (padrão: o mesmo)
+async function moveSubtree(sp, srcPath, dp, dstPath, newName, rootName){
+  const S = A.pkgs.get(sp), whole = srcPath.length === 1, now = Date.now();
+  const sk = srcPath.join('::'), under = ps => ps === sk || ps.startsWith(sk + '::');
+  let D;
+  if (dp) D = A.pkgs.get(dp);
+  else {
+    const id = 'p' + hashStr(newName).toString(36);
+    if (A.pkgs.has(id) && id !== sp) throw new Error('Já existe um deck chamado ' + newName + '.');
+    D = { id: id === sp ? 'p' + hashStr(newName + '\x1f' + now).toString(36) : id, name: newName, notetypes: {}, decks: {}, customDecks: {}, ankiPaths: {}, importedAt: now, count: 0, hist: {}, ntUse: {} };
+  }
+  ensureAnkiPaths(S); ensureAnkiPaths(D);
+  D.customDecks = D.customDecks || {}; S.customDecks = S.customDecks || {};
+  const allS = pkgCards(sp), moving = allS.filter(c => under(deckPathStr(sp, c.did)));
+  const mvIds = new Set(moving.map(c => c.id));
+  // uma nota só vai se todos os cards dela vão (cards irmãos ficam juntos)
+  const stay = new Set(allS.filter(c => !mvIds.has(c.id)).map(c => c.nid));
+  const cardsGo = moving.filter(c => !stay.has(c.nid)), goIds = new Set(cardsGo.map(c => c.id)), nidsGo = new Set(cardsGo.map(c => c.nid));
+  const notesS = await Store.getByIndex('notes', sp), notesGo = notesS.filter(n => nidsGo.has(n.id));
+  // pastas
+  const fix = path => { const rest = path.slice(srcPath.length - 1); if (rootName) rest[0] = rootName; return dstPath.concat(rest); };
+  const byPath = new Map(Object.entries(D.decks).map(([d, p]) => [p.join('::'), d]));
+  const didMap = {};
+  for (const did of Object.keys(S.decks)) {
+    const path = S.decks[did]; if (!under(path.join('::'))) continue;
+    const np = fix(path), twin = byPath.get(np.join('::'));
+    let nd = twin;
+    if (!nd) { nd = D.decks[did] ? 'm' + did : did; D.decks[nd] = np; byPath.set(np.join('::'), nd); D.ankiPaths[nd] = (S.ankiPaths && S.ankiPaths[did]) || path.slice(); D.customDecks[nd] = { path: np, u: now, anki: !(S.customDecks[did] && !S.customDecks[did].anki) }; }
+    didMap[did] = nd;
+    delete S.decks[did];
+    if (!whole) S.customDecks[did] = { path, u: now, del: true, anki: !(S.customDecks[did] && !S.customDecks[did].anki) };
+  }
+  // tipos de nota (se já existir um diferente com o mesmo id, ganha um id novo)
+  const midMap = {};
+  for (const n of notesGo) {
+    if (n.mid in midMap) continue;
+    const nt = S.notetypes[n.mid]; if (!nt) { midMap[n.mid] = n.mid; continue; }
+    if (!D.notetypes[n.mid] || JSON.stringify(D.notetypes[n.mid]) === JSON.stringify(nt)) { D.notetypes[n.mid] = nt; midMap[n.mid] = n.mid; }
+    else { const nm = n.mid + 'x' + hashStr(sp).toString(36); D.notetypes[nm] = nt; midMap[n.mid] = nm; }
+  }
+  // imagens e áudios usados pelas notas que vão (nome repetido com conteúdo diferente ganha prefixo)
+  const mediaS = await Store.getByIndex('media', sp), mediaD = dp ? await Store.getByIndex('media', D.id) : [];
+  const haveD = new Map(mediaD.map(m => [m.key.slice(D.id.length + 1), m]));
+  const text = notesGo.map(n => n.flds.join('\x1f')).join('\x1e');
+  const rename = {}, mediaOut = [];
+  for (const m of mediaS) {
+    const name = m.key.slice(sp.length + 1); if (!whole && !text.includes(name)) continue;
+    const ex = haveD.get(name);
+    if (ex && ex.blob && m.blob && ex.blob.size === m.blob.size) continue;
+    const nn = ex ? hashStr(sp).toString(36) + '_' + name : name;
+    if (ex) rename[name] = nn;
+    mediaOut.push({ key: D.id + '/' + nn, pkg: D.id, blob: m.blob, local: m.local });
+  }
+  const esc_ = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const n of notesGo) {
+    n.pkg = D.id; n.mid = midMap[n.mid] || n.mid;
+    for (const [o, nn] of Object.entries(rename)) n.flds = n.flds.map(f => f.replace(new RegExp('(src=["\']?|\\[sound:)' + esc_(o), 'g'), '$1' + nn));
+  }
+  for (const c of cardsGo) { c.pkg = D.id; c.did = didMap[c.did] || c.did; }
+  const revGo = (await Store.getByIndex('revlog', sp)).filter(r => goIds.has(r.cid)); for (const r of revGo) r.pkg = D.id;
+  // regras de pasta e apelidos para importações futuras
+  if (whole) {
+    const pre = dstPath.join('::');
+    const pfx = s => pre ? pre + '::' + s : s;
+    D.renames = (D.renames || []).concat((S.renames || []).map(r => ({ from: pfx(r.from), to: pfx(r.to) })));
+    if (rootName && rootName !== S.name) D.renames.push({ from: pfx(S.name), to: pfx(rootName) });
+    const al = Object.assign({}, A.aliases);
+    for (const k in al) if (al[k].pkg === sp) al[k] = { pkg: D.id, prefix: dstPath.concat(al[k].prefix) };
+    al[S.name] = { pkg: D.id, prefix: dstPath.slice() };
+    if (rootName && rootName !== S.name) al[S.name].rename = rootName;
+    A.aliases = al; await Store.kvSet('aliases', al);
+    // estatísticas e caderno de erros passam para o destino
+    const st = A.stats[sp] || {}, dt = A.stats[D.id] || (A.stats[D.id] = {});
+    for (const d in st) { const x = dt[d] || [0,0,0,0,0]; dt[d] = x.map((v, i) => v + (st[d][i] || 0)); }
+    delete A.stats[sp]; await Store.kvSet('stats', A.stats);
+    if (A.daily.n && A.daily.n[sp]) { A.daily.n[D.id] = (A.daily.n[D.id] || 0) + A.daily.n[sp]; delete A.daily.n[sp]; await Store.kvSet('daily', A.daily); }
+    const errs = (await Store.getAll('errors')).filter(e => e.pkg === sp); for (const e of errs) e.pkg = D.id; await Store.putMany('errors', errs);
+  }
+  D.count = (dp ? pkgCards(D.id).length : 0) + cardsGo.length;
+  await Store.putMany('pkgs', [D]);
+  await Store.putMany('notes', notesGo); await Store.putMany('cards', cardsGo); await Store.putMany('media', mediaOut); await Store.putMany('revlog', revGo);
+  A.pkgs.set(D.id, D); A.noteCache.delete(D.id); A.noteCache.delete(sp);
+  if (whole && cardsGo.length === allS.length) { await Store.removePkg(sp); A.pkgs.delete(sp); }
+  else { S.count = pkgCards(sp).length; await Store.putMany('pkgs', [S]); }
+  R.decksDirty = true; scheduleSync();
+  return { moved: cardsGo.length, left: moving.length - cardsGo.length, pkg: D.id };
+}
+function movePreview(sp, srcPath, dstPath, rootName){
+  const p = A.pkgs.get(sp); const sub = allFolderPaths(sp).filter(f => f.join('::').startsWith(srcPath.join('::') + '::') && f.length === srcPath.length + 1)[0];
+  const head = dstPath.concat([rootName || srcPath[srcPath.length - 1]]);
+  return head.join(' › ') + (sub ? ' › ' + sub[sub.length - 1] : '');
+}
+function openDeckMove(pkg){
+  const p = A.pkgs.get(pkg), others = [...A.pkgs.values()].filter(x => x.id !== pkg);
+  const dests = []; for (const o of others) for (const f of allFolderPaths(o.id)) dests.push({ pkg: o.id, path: f });
+  $('fsHead').textContent = 'Mover o deck ' + p.name;
+  $('fsBody').innerHTML =
+    '<div class="ftmode">' +
+      '<label><input type="radio" name="mdKind" value="into"' + (dests.length ? ' checked' : ' disabled') + '><span><b>Para dentro de outro deck</b><small>' + (dests.length ? 'O ' + esc(p.name) + ' vira uma pasta dele' : 'Você ainda não tem outro deck') + '</small></span></label>' +
+      '<label><input type="radio" name="mdKind" value="wrap"' + (dests.length ? '' : ' checked') + '><span><b>Para dentro de uma pasta nova</b><small>Cria a pasta e coloca o ' + esc(p.name) + ' dentro dela</small></span></label></div>' +
+    '<div id="mdIntoBox"><label class="lbl" for="mdDest" style="margin-top:14px">Dentro de</label><select class="inp" id="mdDest">' +
+      others.map(o => '<optgroup label="' + esc(o.name) + '">' + dests.filter(d => d.pkg === o.id).map(d => '<option value="' + dests.indexOf(d) + '">' + esc(' '.repeat(d.path.length - 1) + d.path[d.path.length - 1]) + '</option>').join('') + '</optgroup>').join('') + '</select></div>' +
+    '<div id="mdWrapBox" hidden><label class="lbl" for="mdWrap" style="margin-top:14px">Nome da pasta nova</label><input class="inp" id="mdWrap" placeholder="Ex.: Residência" autocomplete="off"></div>' +
+    '<p class="note" id="mdPrev" style="margin-top:12px"></p>' +
+    '<p class="note">Cards, imagens, progresso e histórico vão junto. Se você importar depois um .apkg do ' + esc(p.name) + ', os cards caem no lugar novo.</p>' +
+    '<div class="stack"><button class="primary" id="mdGo">Mover deck</button><button class="textbtn" id="mdCancel" style="justify-self:center">Cancelar</button></div>';
+  $('fsheet').hidden = false;
+  const kind = () => document.querySelector('input[name=mdKind]:checked').value;
+  const upd = () => {
+    const k = kind(); $('mdIntoBox').hidden = k !== 'into'; $('mdWrapBox').hidden = k !== 'wrap';
+    const name = $('mdWrap').value.trim();
+    const dst = k === 'into' ? dests[Number($('mdDest').value)].path : name ? [name] : null;
+    $('mdPrev').textContent = dst ? 'Fica assim: ' + movePreview(pkg, [p.name], dst) : 'Escreva o nome da pasta nova.';
+    $('mdGo').disabled = !dst;
+  };
+  for (const el of $('fsBody').querySelectorAll('input, select')) el.addEventListener(el.tagName === 'INPUT' && el.type === 'text' || el.id === 'mdWrap' ? 'input' : 'change', upd);
+  upd();
+  $('mdCancel').addEventListener('click', closeFolderSheet);
+  $('mdGo').addEventListener('click', async () => {
+    try {
+      let r;
+      if (kind() === 'into') { const d = dests[Number($('mdDest').value)]; r = await moveSubtree(pkg, [p.name], d.pkg, d.path.slice()); }
+      else { const name = $('mdWrap').value.trim().replace(/\s*(::|\/)\s*/g, ' '); r = await moveSubtree(pkg, [p.name], null, [name], name); }
+      closeFolderSheet(); toast(p.name + ' agora está em ' + A.pkgs.get(r.pkg).name + ' (' + plural(r.moved, 'card', 'cards') + ').');
+      go('deck', { pkg: r.pkg }, { reset: true });
+    } catch(e) { toast((e && e.message) || 'Não consegui mover.'); }
+  });
+}
+$('moveDeckBtn').addEventListener('click', () => openDeckMove(curDeck()));
+
 // ---------- juntar pastas ----------
 // Leva os cards de uma pasta (e das subpastas) para outra que já existe. Fica guardada uma regra,
 // para que um .apkg importado depois, com o nome antigo, caia direto na pasta nova.
@@ -1828,7 +1979,7 @@ async function mergeFolder(pkg, oldPath, newPath){
   return total;
 }
 // Aplicada na importação: cards que chegam numa pasta já juntada ou renomeada vão para o lugar novo.
-function applyFolderRules(pkg, lists){
+function applyFolderRules(pkg, lists, old){
   const remap = {};
   for (const did in pkg.customDecks || {}) { const cd = pkg.customDecks[did]; if (cd.mergedInto && pkg.decks[cd.mergedInto]) { remap[did] = cd.mergedInto; delete pkg.decks[did]; } }
   const rules = pkg.renames || [];
@@ -1840,6 +1991,15 @@ function applyFolderRules(pkg, lists){
     const twin = Object.keys(pkg.decks).find(d => d !== did && pkg.decks[d].join('::') === ps);
     if (twin) { remap[did] = twin; delete pkg.decks[did]; } else pkg.decks[did] = ps.split('::');
   }
+  // pasta que chegou com id novo mas com o mesmo caminho de uma que já existe: vira uma só
+  const keep = new Map();
+  for (const did of Object.keys(pkg.decks)) {
+    const ps = pkg.decks[did].join('::'), k = keep.get(ps);
+    if (!k) { keep.set(ps, did); continue; }
+    const winner = old && old.decks[k] ? k : old && old.decks[did] ? did : k, loser = winner === k ? did : k;
+    remap[loser] = winner; delete pkg.decks[loser]; keep.set(ps, winner);
+  }
+  for (const d in remap) { let t = remap[d]; while (remap[t]) t = remap[t]; remap[d] = t; }
   for (const list of lists) for (const c of list) if (remap[c.did]) c.did = remap[c.did];
 }
 // Pastas irmãs que parecem a mesma grande área (ex.: Clinica e Clinica Medica).
@@ -3280,11 +3440,26 @@ async function importFile(file){
     catch(e) { throw new Error(/Anki/.test(e && e.message || '') ? e.message : 'Não consegui ler este arquivo. No Anki do computador, exporte de novo como Pacote de baralho do Anki (.apkg).'); }
     if (!r.cards.length) throw new Error('O arquivo não tem nenhum card.');
     progress('Guardando ' + r.cards.length + ' cards');
-    const pkgId = 'p' + hashStr(r.name).toString(36);
+    let pkgId = 'p' + hashStr(r.name).toString(36);
+    const al = (A.aliases || {})[r.name];
+    if (!A.pkgs.has(pkgId) && al && A.pkgs.has(al.pkg)) {
+      // deck que foi movido para dentro de outro: os cards vão para o lugar novo
+      pkgId = al.pkg;
+      for (const d in r.decks) { const path = r.decks[d].slice(); if (al.rename && path[0] === r.name) path[0] = al.rename; r.decks[d] = al.prefix.concat(path); }
+      r.name = A.pkgs.get(pkgId).name;
+    }
     const old = A.pkgs.get(pkgId);
     const notes = r.notes.map(n => ({ id: n.id, guid: n.guid, mid: n.mid, flds: n.flds, tags: n.tags, pkg: pkgId }));
     const noteById = new Map(notes.map(n => [n.id, n])), noteByGuid = new Map(notes.map(n => [n.guid, n]));
     const cards = r.cards.map(c => ({ id: c.id, nid: c.nid, did: c.did, ord: c.ord, pos: c.pos, susp: c.susp, pkg: pkgId, tags: (noteById.get(c.nid) || {}).tags || '' }));
+    { // cards que você levou para outro deck continuam lá (o progresso vale onde estiverem)
+      const away = new Set(); for (const c of cards) { const ex = A.cards.get(c.id); if (ex && ex.pkg !== pkgId) away.add(c.nid); }
+      if (away.size) {
+        for (let i = cards.length - 1; i >= 0; i--) if (away.has(cards[i].nid)) cards.splice(i, 1);
+        for (let i = notes.length - 1; i >= 0; i--) if (away.has(notes[i].id)) { noteById.delete(notes[i].id); if (noteByGuid.get(notes[i].guid) === notes[i]) noteByGuid.delete(notes[i].guid); notes.splice(i, 1); }
+        if (!cards.length) throw new Error('Todos os cards deste arquivo já estão em outro deck, para onde você os moveu.');
+      }
+    }
     const media = r.media.map(m => ({ key: pkgId + '/' + m.name, pkg: pkgId, blob: new Blob([m.bytes], { type: mimeOf(m.name) }) }));
     const ntUse = {}; for (const n of notes) ntUse[n.mid] = (ntUse[n.mid] || 0) + 1;
     const pkg = { id: pkgId, name: r.name, notetypes: r.notetypes, decks: r.decks, renames: old && old.renames ? old.renames : undefined, ankiPaths: JSON.parse(JSON.stringify(r.decks)), importedAt: Date.now(), count: cards.length, hist: r.hist || {}, ntUse, pending: 0 };
@@ -3375,7 +3550,7 @@ async function importFile(file){
         else pkg.decks[did] = cd.path.slice();
       }
     }
-    if (old) applyFolderRules(pkg, [cards, keptCards, preserved]);
+    if (old) applyFolderRules(pkg, [cards, keptCards, preserved], old);
     await Store.importPkg(pkg, notes, cards, media, !!old);
     if (keptCards.length) await Store.putMany('cards', keptCards);
     if (remapped.length) { await Store.putMany('notes', remapped); for (const n of remapped) markNote(n); }
@@ -3994,6 +4169,7 @@ window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').addEventL
     if (daily) A.daily = daily;
     if (stats) A.stats = stats;
     for (const e of errs || []) A.errors.set(e.id, e);
+    try { A.aliases = (await Store.kvGet('aliases')) || {}; } catch(e) { A.aliases = {}; }
     const exp = await Store.kvGet('expanded'); if (exp) for (const k in exp) A.expanded[k] = new Set(exp[k]);
     const su = await Store.kvGet('syncU');
     if (Array.isArray(su)) A.syncU = new Map(su);
