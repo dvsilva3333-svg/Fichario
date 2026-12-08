@@ -4,6 +4,7 @@ A versão segue MAIOR.MENOR.CORREÇÃO: MENOR sobe a cada leva de funções nova
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 1.16.0 | 07/12/2026 | Busca em todos os decks pela lupa da tela inicial |
 | 1.15.0 | 07/12/2026 | Quadro Hoje com tempo estimado e Estudar tudo; Gerenciar deck; cards confortáveis no modo escuro |
 | 1.14.0 | 07/12/2026 | Estatísticas: evolução (7 ou 30 dias contra o período anterior), constância e tendência por área |
 | 1.13.3 | 07/12/2026 | Novos primeiro: novos → vermelhos → verdes; Vermelhos primeiro: vermelhos → novos → verdes; contador volta ao do Anki |

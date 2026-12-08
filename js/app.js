@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 const CHANGES = [
+  ['1.16.0', '07/12/2026', 'Lupa na tela inicial para buscar cards em todos os decks de uma vez'],
   ['1.15.0', '07/12/2026', 'Quadro Hoje com tempo estimado e Estudar tudo; tela do deck mais enxuta com Gerenciar deck; cards confortáveis no modo escuro'],
   ['1.14.0', '07/12/2026', 'Estatísticas: evolução da semana e do mês comparada com o período anterior, constância (sequência, recorde, dias por semana) e tendência por área'],
   ['1.13.3', '07/12/2026', 'Novos primeiro: novos, depois vermelhos, depois verdes. Vermelhos primeiro: vermelhos, depois novos, depois verdes. Contador volta a ser o do Anki'],
@@ -1021,6 +1022,7 @@ function show(view, title, small){
   $('backBtn').hidden = root;
   $('settingsBtn').hidden = !(root || view === 'deck');
   $('statsBtn').hidden = !(view === 'home' || view === 'deck');
+  $('searchBtn').hidden = view !== 'home';
   $('undoBtn').hidden = view !== 'study';
   $('editBtn').hidden = view !== 'study';
   document.body.classList.toggle('in-study', view === 'study');
@@ -1031,6 +1033,7 @@ function show(view, title, small){
 }
 $('backBtn').addEventListener('click', back);
 $('settingsBtn').addEventListener('click', () => go('settings'));
+$('searchBtn').addEventListener('click', () => go('browse', { pkg: '', all: true, fresh: true }));
 $('statsBtn').addEventListener('click', () => go('stats', { pkg: A.view === 'deck' ? curDeck() : '' }));
 const curDeck = () => { const top = NAV[NAV.length - 1]; return top && top.params.pkg; };
 
@@ -2228,48 +2231,57 @@ async function notesOf(pkg){
   return list;
 }
 function cardsByNote(pkg){ const m = new Map(); for (const c of pkgCards(pkg)) { const a = m.get(c.nid); if (a) a.push(c); else m.set(c.nid, [c]); } return m; }
+const BR = { ids: [] };
 RENDER.browse = async function(params){
   const p = A.pkgs.get(params.pkg);
-  show('browse', 'Cards de ' + p.name, true);
+  if (!params.all && !p) { go('home', {}, { reset:true }); return; }
+  BR.ids = params.all ? homeOrder().map(x => x.id) : [p.id];
+  show('browse', params.all ? 'Buscar em todos os decks' : 'Cards de ' + p.name, true);
   if (params.fresh && !params.back) { $('q').value = ''; for (const id of ['chipPending','chipMine','chipLeech']) $(id).setAttribute('aria-pressed', String(id === 'chipLeech' && !!params.leech)); }
   $('browseMeta').textContent = 'Carregando…'; $('results').innerHTML = '';
-  await notesOf(p.id);
+  for (const id of BR.ids) await notesOf(id);
   drawResults();
 };
 let qTimer = null;
 $('q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(drawResults, 160); });
 for (const id of ['chipPending','chipMine','chipLeech']) $(id).addEventListener('click', () => { const b = $(id); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); drawResults(); });
 function drawResults(){
-  const pkg = curDeck(); const notes = A.noteCache.get(pkg) || [];
+  const ids = BR.ids, many = ids.length > 1;
   const terms = norm($('q').value.trim()).split(/\s+/).filter(Boolean);
   const onlyPend = $('chipPending').getAttribute('aria-pressed') === 'true';
   const onlyMine = $('chipMine').getAttribute('aria-pressed') === 'true';
   const onlyLeech = $('chipLeech').getAttribute('aria-pressed') === 'true';
-  const byNote = cardsByNote(pkg);
-  const lapsesN = n => Math.max(0, ...(byNote.get(n.id) || []).map(lapsesOf));
-  let list = notes.filter(n => (!onlyPend || n.dirty) && (!onlyMine || n.local) && (!onlyLeech || (byNote.get(n.id) || []).some(isLeech)) && terms.every(t => n._norm.includes(t)));
+  let list = [], nNotes = 0; const byNoteOf = new Map();
+  for (const pkg of ids) {
+    const notes = A.noteCache.get(pkg) || []; nNotes += notes.length;
+    const byNote = cardsByNote(pkg); byNoteOf.set(pkg, byNote);
+    for (const n of notes) if ((!onlyPend || n.dirty) && (!onlyMine || n.local) && (!onlyLeech || (byNote.get(n.id) || []).some(isLeech)) && terms.every(t => n._norm.includes(t))) list.push({ n, pkg });
+  }
+  const lapsesN = x => Math.max(0, ...(byNoteOf.get(x.pkg).get(x.n.id) || []).map(lapsesOf));
   if (onlyLeech) list.sort((a,b) => lapsesN(b) - lapsesN(a));
-  else if (onlyPend || onlyMine) list.sort((a,b) => (b.mt || 0) - (a.mt || 0));
+  else if (onlyPend || onlyMine) list.sort((a,b) => (b.n.mt || 0) - (a.n.mt || 0));
   const total = list.length; list = list.slice(0, 150);
-  $('leechBar').hidden = !onlyLeech || !total;
+  // estudar "mais errados" é por deck: no modo todos os decks a barra fica escondida
+  $('leechBar').hidden = !onlyLeech || !total || many;
   $('browseMeta').textContent = onlyLeech && !total ? 'Nenhum card errado ' + LEECH_MIN + ' vezes ou mais. Bom sinal.' :
-    onlyLeech && !terms.length ? total + (total === 1 ? ' card' : ' cards') + ' que você já errou ' + LEECH_MIN + ' vezes ou mais. Vale reescrever ou dividir em dois.' :
-    !terms.length && !onlyPend && !onlyMine ? 'Digite para buscar entre ' + notes.length + ' notas.' :
+    onlyLeech && !terms.length ? total + (total === 1 ? ' card' : ' cards') + ' que você já errou ' + LEECH_MIN + ' vezes ou mais. Vale reescrever ou dividir em dois.' + (many ? ' Para estudar só eles, abra o deck e use Buscar.' : '') :
+    !terms.length && !onlyPend && !onlyMine ? 'Digite para buscar entre ' + nNotes + ' notas' + (many ? ' de ' + ids.length + ' decks.' : '.') :
     total ? (total > 150 ? 'Mostrando 150 de ' + total + ' resultados.' : total + (total === 1 ? ' resultado.' : ' resultados.')) : 'Nada encontrado.';
   if (!terms.length && !onlyPend && !onlyMine && !onlyLeech) { $('results').innerHTML = ''; $('results').hidden = true; return; }
   $('results').hidden = !list.length;
-  $('results').innerHTML = list.map(n => {
-    const cs = byNote.get(n.id) || [];
+  $('results').innerHTML = list.map(x => {
+    const n = x.n, pkg = x.pkg, cs = byNoteOf.get(pkg).get(n.id) || [];
     const first = n.flds.map(plainText).find(Boolean) || '(vazio)';
-    const sub = cs.length ? (deckPathStr(pkg, cs[0].did).split('::').slice(1).join(' › ') || deckPathStr(pkg, cs[0].did)) + ', ' + stateLabel(cs[0]) : '';
-    const lp = lapsesN(n);
+    const where = cs.length ? (many ? deckPathStr(pkg, cs[0].did).split('::').join(' › ') : (deckPathStr(pkg, cs[0].did).split('::').slice(1).join(' › ') || deckPathStr(pkg, cs[0].did))) : (many ? A.pkgs.get(pkg).name : '');
+    const sub = where + (cs.length ? ', ' + stateLabel(cs[0]) : '');
+    const lp = lapsesN(x);
     const flags = (lp >= LEECH_MIN ? '<span class="flag bad">errou ' + lp + '×</span>' : '') + (n.local ? '<span class="flag">criado aqui</span>' : '') + (n.dirty ? '<span class="flag">pendente</span>' : '');
-    return '<li class="result"><button class="deckrow" data-nid="' + esc(n.id) + '"><span class="nm"><b>' + esc(first.slice(0, 220)) + '</b><span>' + esc(sub) + flags + '</span></span></button></li>';
+    return '<li class="result"><button class="deckrow" data-pkg="' + esc(pkg) + '" data-nid="' + esc(n.id) + '"><span class="nm"><b>' + esc(first.slice(0, 220)) + '</b><span>' + esc(sub) + flags + '</span></span></button></li>';
   }).join('');
 }
 $('leechTrain').addEventListener('click', () => startStudy({ pkg: curDeck(), leech: true, cram: true }));
 $('leechDue').addEventListener('click', () => startStudy({ pkg: curDeck(), leech: true }));
-$('results').addEventListener('click', e => { const b = e.target.closest('[data-nid]'); if (b) go('edit', { pkg: curDeck(), nid: b.dataset.nid }); });
+$('results').addEventListener('click', e => { const b = e.target.closest('[data-nid]'); if (b) go('edit', { pkg: b.dataset.pkg || curDeck(), nid: b.dataset.nid }); });
 
 // ---------- media helpers ----------
 const mediaCache = new Map();
