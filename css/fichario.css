@@ -688,3 +688,17 @@ details.bmore summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--
 .dots i.d3{background:var(--accent);border-color:transparent}
 .dots i.today{outline:2px solid var(--ink);outline-offset:1px}
 .tr.blk{display:block;margin:2px 0 0}
+.deckrow .nm span.warnsub{color:var(--hard)}
+
+/* quadro Hoje */
+.todaybox{margin-top:16px;padding:16px;border-radius:16px;background:var(--paper);border:1px solid var(--line);display:grid;gap:10px}
+.todaybox .tbtop{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.todaybox .tblbl{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.todaybox .tbtop b{font-family:var(--round);font-size:22px;font-variant-numeric:tabular-nums}
+.todaybox .tbparts{display:flex;flex-wrap:wrap;gap:6px;font-size:15px;color:var(--muted)}
+.todaybox .tbparts i{font-style:normal;font-weight:600}
+.todaybox .tbparts i.n{color:var(--new)} .todaybox .tbparts i.l{color:var(--lrn)} .todaybox .tbparts i.r{color:var(--rev)}
+.todaybox .primary{margin-top:2px}
+.todaybox.done{text-align:center;gap:4px}
+.todaybox.done b{font-size:18px;color:var(--good)}
+.todaybox.done span{font-size:14px;color:var(--muted)}

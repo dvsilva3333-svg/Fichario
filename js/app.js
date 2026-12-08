@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.15.0';
 const CHANGES = [
+  ['1.15.0', '07/12/2026', 'Quadro Hoje com tempo estimado e Estudar tudo; tela do deck mais enxuta com Gerenciar deck; cards confortáveis no modo escuro'],
   ['1.14.0', '07/12/2026', 'Estatísticas: evolução da semana e do mês comparada com o período anterior, constância (sequência, recorde, dias por semana) e tendência por área'],
   ['1.13.3', '07/12/2026', 'Novos primeiro: novos, depois vermelhos, depois verdes. Vermelhos primeiro: vermelhos, depois novos, depois verdes. Contador volta a ser o do Anki'],
   ['1.13.2', '07/12/2026', 'No estudo, o número vermelho mostra só os que dá para fazer agora; os que voltam daqui a pouco aparecem à parte'],
@@ -1011,11 +1012,11 @@ function back(){
   if (!prev) { go('home', {}, { reset:true }); return; }
   go(prev.name, Object.assign({}, prev.params, { back:true }));
 }
-function refresh(){ const top = NAV[NAV.length - 1]; if (!top) return; if (['home','deck','tags','stats','errors'].includes(top.name)) RENDER[top.name](Object.assign({}, top.params, { back:true })); }
+function refresh(){ const top = NAV[NAV.length - 1]; if (!top) return; if (['home','deck','manage','tags','stats','errors'].includes(top.name)) RENDER[top.name](Object.assign({}, top.params, { back:true })); }
 function show(view, title, small){
   try { if (LB.open) lbClose(); } catch(e) {}
   A.view = view;
-  for (const v of ['home','empty','deck','tags','browse','edit','wrong','study','stats','settings','errors','errdetail','newcard','lesson','mcq','focus','plan','bancas']) $(v).hidden = v !== view;
+  for (const v of ['home','empty','deck','manage','tags','browse','edit','wrong','study','stats','settings','errors','errdetail','newcard','lesson','mcq','focus','plan','bancas']) $(v).hidden = v !== view;
   const root = view === 'home' || view === 'empty';
   $('backBtn').hidden = root;
   $('settingsBtn').hidden = !(root || view === 'deck');
@@ -1042,12 +1043,34 @@ const progressHide = () => { $('overlay').hidden = true; };
 $('ovClose').addEventListener('click', progressHide);
 
 // ---------- home ----------
+function homeOrder(){ return [...A.pkgs.values()].sort((a,b) => a.name.localeCompare(b.name, 'pt-BR')); }
+// ritmo real: segundos por resposta nos últimos 30 dias (cada resposta conta no máximo 60 s, como no Anki)
+async function loadPace(){
+  try {
+    const since = Date.now() - 30 * DAY, l = (await Store.getAll('revlog')).filter(r => r.id > since && r.time > 0);
+    A.pace = l.length >= 20 ? l.reduce((s, r) => s + Math.min(r.time, 60000), 0) / l.length / 1000 : 0;
+  } catch(e) { A.pace = 0; }
+}
+function todayBoxHtml(){
+  let n = 0, l = 0, r = 0; const firstWith = [];
+  for (const p of homeOrder()) { const k = countsFor(pkgCards(p.id), p.id); n += k.n; l += k.l; r += k.r; if (k.n + k.l + k.r) firstWith.push(p.id); }
+  const total = n + l + r;
+  if (!total) return '<div class="todaybox done"><b>Tudo em dia hoje ✓</b><span>Nada mais vence até amanhã.</span></div>';
+  // estimativa: um novo costuma levar umas 2 respostas até sair do vermelho
+  const answers = n * 2 + l + r, mins = A.pace ? Math.max(1, Math.round(answers * A.pace / 60)) : 0;
+  const tm = !mins ? '' : ' · uns ' + (mins >= 90 ? (Math.round(mins / 6) / 10).toFixed(1).replace('.', ',').replace(',0', '') + ' h' : mins + ' min');
+  const part = (v, cls, um, varios) => v ? '<i class="' + cls + '">' + v + ' ' + (v === 1 ? um : varios) + '</i>' : '';
+  return '<div class="todaybox"><div class="tbtop"><span class="tblbl">Hoje</span><b>' + plural(total, 'card', 'cards') + tm + '</b></div>' +
+    '<div class="tbparts">' + [part(n, 'n', 'novo', 'novos'), part(l, 'l', 'vermelho', 'vermelhos'), part(r, 'r', 'verde', 'verdes')].filter(Boolean).join('<span>·</span>') + '</div>' +
+    '<button class="primary" id="studyEverything" data-first="' + esc(firstWith[0]) + '">' + (firstWith.length > 1 ? 'Estudar tudo' : 'Estudar') + '</button></div>';
+}
 RENDER.home = function(){
   drawGame(); drawHeat(); drawBkBanner(); bkStatus();
   if (!A.pkgs.size) { show('empty'); return; }
   show('home');
-  const pk = [...A.pkgs.values()].sort((a,b) => a.name.localeCompare(b.name, 'pt-BR'));
-  let html = '<div class="legend" style="margin-top:14px"><i class="n">novos</i><i class="l">aprendendo</i><i class="r">revisar</i></div><ul class="decks">';
+  const pk = homeOrder();
+  if (A.pace == null) { A.pace = 0; loadPace().then(() => { if (A.view === 'home') RENDER.home(); }); }
+  let html = todayBoxHtml() + '<div class="legend" style="margin-top:14px"><i class="n">novos</i><i class="l">aprendendo</i><i class="r">revisar</i></div><ul class="decks">';
   for (const p of pk) {
     const k = countsFor(pkgCards(p.id), p.id);
     const pend = p.pending ? ', ' + p.pending + ' para levar ao Anki' : '';
@@ -1057,6 +1080,7 @@ RENDER.home = function(){
   setStatus(R.status);
 };
 RENDER.empty = RENDER.home;
+$('homeList').addEventListener('click', e => { const b = e.target.closest('#studyEverything'); if (b) { e.stopPropagation(); startStudy({ pkg: b.dataset.first, all: true }); } }, true);
 $('homeList').addEventListener('click', e => { const b = e.target.closest('[data-pkg]'); if (b) go('deck', { pkg: b.dataset.pkg }); });
 $('wrongBtnHome').addEventListener('click', () => go('wrong', { pkg: [...A.pkgs.keys()][0], fresh:true }));
 
@@ -2070,6 +2094,7 @@ function deckTree(pkg){
   return list;
 }
 RENDER.deck = function(params){
+  { const top = NAV[NAV.length - 1]; if (top && top.name === 'manage') return RENDER.manage(Object.assign({}, top.params, params)); }
   const p = A.pkgs.get(params.pkg);
   if (!p) { go('home', {}, { reset:true }); return; }
   show('deck', p.name, true);
@@ -2079,9 +2104,20 @@ RENDER.deck = function(params){
   $('studyAllBtn').disabled = !has; $('studyAllBtn').textContent = has ? 'Estudar' : 'Nada para hoje';
   $('orderBox').hidden = !has; if (has) drawOrder(k);
   drawTree(p.id, tree);
-  drawSimilar(p.id);
   { const bt = bancaTree(p.id), nb = [...bt.keys()].filter(Boolean).length, due = [...bt.values()].filter(e => e.b).reduce((s, e) => s + e.due, 0);
     $('bancasRow').hidden = !nb; $('bancasSub').textContent = nb + (nb === 1 ? ' banca' : ' bancas') + (due ? ' · ' + due + ' para hoje' : ''); }
+  // avisos que moram em Gerenciar deck aparecem no subtítulo do botão
+  const notes = [], sim = similarFolders(p.id).length;
+  if (p.pending) notes.push(plural(p.pending, 'card para levar ao Anki', 'cards para levar ao Anki'));
+  if (sim) notes.push(plural(sim, 'par de pastas parecidas', 'pares de pastas parecidas'));
+  $('manageSub').textContent = notes.length ? notes.join(' · ') : 'Exportar, atualizar, mover, pastas, apagar';
+  $('manageSub').classList.toggle('warnsub', !!notes.length);
+};
+RENDER.manage = function(params){
+  const p = A.pkgs.get(params.pkg);
+  if (!p) { go('home', {}, { reset:true }); return; }
+  show('manage', 'Gerenciar ' + p.name, true);
+  drawSimilar(p.id);
   const reviewed = phoneReviewed(p).length, nMoves = pendingMoves(p).length;
   $('progressBox').hidden = !reviewed && !nMoves;
   $('progressText').textContent = [reviewed ? (reviewed === 1 ? '1 card revisado aqui.' : reviewed + ' cards revisados aqui.') : '', nMoves ? (nMoves === 1 ? '1 pasta do Anki foi movida ou renomeada aqui.' : nMoves + ' pastas do Anki foram movidas ou renomeadas aqui.') : ''].filter(Boolean).join(' ') + ' O arquivo leva isso para o Anki do computador.' +
@@ -2106,6 +2142,7 @@ $('subtree').addEventListener('click', e => {
 });
 $('newFolderBtn').addEventListener('click', () => { const pkg = curDeck(); const roots = deckTree(pkg).filter(n => n.path.length === 1); openFolderCreate(pkg, roots.length === 1 ? roots[0].path : [], did => { revealDeck(pkg, did); RENDER.deck({ pkg, back:true }); }); });
 $('studyAllBtn').addEventListener('click', () => startStudy({ pkg: curDeck() }));
+$('manageBtn').addEventListener('click', () => go('manage', { pkg: curDeck() }));
 
 $('browseBtn').addEventListener('click', () => go('browse', { pkg: curDeck(), fresh:true }));
 $('wrongBtnDeck').addEventListener('click', () => go('wrong', { pkg: curDeck(), fresh:true }));
@@ -2282,6 +2319,34 @@ async function paintInto(root, html, pkg, css){
     const url = await mediaUrl(pkg, name);
     if (url) img.src = url; else img.alt = name;
   }));
+  if (isDark()) darkAdapt(root);
+}
+// Modo escuro: fundos claros que vêm do deck (caixa bege, marca-texto) ficam escuros mantendo a cor,
+// e textos escuros ficam claros. Só mexe no que destoaria; o que o deck já fez para o escuro fica como está.
+function parseRgb(s){ const m = /rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[,/ ]+([\d.]+))?/.exec(s || ''); return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null; }
+function rgbToHsl(r, g, b){ r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; let h = 0, s = 0;
+  if (mx !== mn) { const d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; }
+  return [h, s, l]; }
+const lum = (r, g, b) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+function darkAdapt(root){
+  const card = root.querySelector('.card'); if (!card) return;
+  for (const el of card.querySelectorAll('*')) {
+    if (el.tagName === 'IMG' || el.tagName === 'svg' || el.closest('svg')) continue;
+    const cs = getComputedStyle(el);
+    const bg = parseRgb(cs.backgroundColor);
+    let darkBg = false;
+    if (bg && bg[3] > 0.25 && lum(bg[0], bg[1], bg[2]) > 0.4) {
+      const [h, s] = rgbToHsl(bg[0], bg[1], bg[2]);
+      // marca-texto (cor viva) fica um tom escuro da mesma cor; caixas quase neutras viram cinza-escuro
+      el.style.setProperty('background-color', s > 0.35 ? 'hsl(' + Math.round(h) + ' ' + Math.round(Math.min(s, .7) * 100) + '% 26%)' : 'hsl(' + Math.round(h) + ' ' + Math.round(Math.min(s, .12) * 100) + '% 16%)', 'important');
+      darkBg = true;
+    }
+    const fg = parseRgb(cs.color);
+    if (fg && lum(fg[0], fg[1], fg[2]) < 0.18) {
+      const [h, s] = rgbToHsl(fg[0], fg[1], fg[2]);
+      el.style.setProperty('color', s > 0.3 ? 'hsl(' + Math.round(h) + ' ' + Math.round(Math.min(s, .85) * 100) + '% 72%)' : '#E3E8EF', 'important');
+    } else if (darkBg && fg && lum(fg[0], fg[1], fg[2]) < 0.3) el.style.setProperty('color', '#F2F4F7', 'important');
+  }
 }
 function soundClicks(root, pkgFn){
   root.addEventListener('click', async e => {
@@ -2314,10 +2379,11 @@ RENDER.study = function(params){
   if (!p) { go('home', {}, { reset:true }); return; }
   const title = params.banca ? bancaLabel(params.banca) : params.leech ? 'Mais errados' : params.tag ? params.tag.split('::').pop().replace(/_/g, ' ') : params.path ? params.path[params.path.length - 1] : p.name;
   if (params.resume && (S.card || S.doneShown)) {
-    show('study', title, true);
+    show('study', S.all && A.pkgs.get(S.pkg) ? A.pkgs.get(S.pkg).name : title, true);
     if (S.card) showSpecific(S.card, true); else nextCard();
     return;
   }
+  S.all = params.all ? homeOrder().map(x => x.id) : null;
   Object.assign(S, { mode: params.cram ? 'cram' : 'normal', pkg: p.id, path: params.path || null, tag: params.tag || null, undo: [], revSinceNew: 0, lastId: null, reviewed: 0, seen: new Set(), xpGain: 0, misses: {}, cramOk: 0, cramSeen: 0, doneShown: false, card: null });
   S.cards = pkgCards(p.id).filter(c => !c.susp && inPath(c, p, S.path) && (!S.tag || hasTag(c, S.tag)) && (!params.leech || isLeech(c)) && (!params.banca || matchBanca(c, params.banca)));
   if (S.mode === 'cram' && !S.cards.length) { toast('Nenhum card nesse filtro.'); }
@@ -2326,7 +2392,7 @@ RENDER.study = function(params){
   $('undoBtn').disabled = true;
   nextCard();
 };
-function endStudy(){ clearTimeout(S.waitTimer); renderBar(null); S.card = null; S.doneShown = false; }
+function endStudy(){ if (S.reviewed) loadPace(); clearTimeout(S.waitTimer); renderBar(null); S.card = null; S.doneShown = false; }
 function pick(){
   const now = Date.now(), cutoff = nextCutoff(now);
   const lrnNow = [], lrnSoon = [], rev = [], lrnAhead = []; let nw = []; let lrnLater = Infinity, lrnToday = 0;
@@ -2414,7 +2480,22 @@ async function nextCard(){
     if (!S.queue.length) { S.card = null; showDone(null); return; }
     return showSpecific(S.queue[0]);
   }
-  const r = pick();
+  let r = pick();
+  if (!r.card && S.all) {
+    // Estudar tudo: acabou este deck, passa para o próximo que tem card agora
+    const from = S.all.indexOf(S.pkg), keep = { pkg: S.pkg, cards: S.cards };
+    let wait = r.waitUntil, found = null;
+    for (let i = 1; i < S.all.length && !found; i++) {
+      const pid = S.all[(from + i) % S.all.length], p = A.pkgs.get(pid); if (!p) continue;
+      S.pkg = pid; S.cards = pkgCards(pid).filter(c => !c.susp);
+      const r2 = pick();
+      if (r2.card) found = r2; else if (r2.waitUntil && (!wait || r2.waitUntil < wait)) wait = r2.waitUntil;
+    }
+    if (found) {
+      r = found; S.undo = []; $('undoBtn').disabled = true; S.revSinceNew = 0;
+      $('title').textContent = A.pkgs.get(S.pkg).name; toast('Agora: ' + A.pkgs.get(S.pkg).name);
+    } else { S.pkg = keep.pkg; S.cards = keep.cards; r.waitUntil = wait; }
+  }
   $('studyHead').innerHTML = headHtml(r.counts, r.kind);
   if (!r.card) { S.card = null; showDone(r.waitUntil); return; }
   return showSpecific(r.card, false, r.kind);
@@ -2562,7 +2643,7 @@ function showDone(waitUntil){
       const t = new Date(waitUntil).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
       html += '<p>Ainda há cards em aprendizagem. O próximo volta às ' + t + '. Pode deixar esta tela aberta.</p>';
       S.waitTimer = setTimeout(nextCard, Math.max(15000, Math.min(waitUntil - LEARN_AHEAD - Date.now() + 1000, 60000)));
-    } else html += '<p>Nada mais vence até amanhã ' + (S.tag ? 'nesta tag.' : 'neste deck.') + '</p>';
+    } else html += '<p>Nada mais vence até amanhã ' + (S.all ? 'em nenhum deck.' : S.tag ? 'nesta tag.' : 'neste deck.') + '</p>';
   }
   box.innerHTML = html + '<div class="stack"><button class="secondary" id="doneBack">Voltar</button></div>';
   $('doneBack').addEventListener('click', back);
