@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.13.3';
+const APP_VERSION = '1.14.0';
 const CHANGES = [
+  ['1.14.0', '07/12/2026', 'Estatísticas: evolução da semana e do mês comparada com o período anterior, constância (sequência, recorde, dias por semana) e tendência por área'],
   ['1.13.3', '07/12/2026', 'Novos primeiro: novos, depois vermelhos, depois verdes. Vermelhos primeiro: vermelhos, depois novos, depois verdes. Contador volta a ser o do Anki'],
   ['1.13.2', '07/12/2026', 'No estudo, o número vermelho mostra só os que dá para fazer agora; os que voltam daqui a pouco aparecem à parte'],
   ['1.13.1', '07/12/2026', 'Vermelhos primeiro agora traz todos os vermelhos do dia logo de cara; Misturado alterna de verdade entre os tipos'],
@@ -1565,7 +1566,7 @@ async function drawPerf(ids){
   const body = $('statsBody');
   const all = (await Store.getAll('revlog')).filter(r => ids.includes(r.pkg));
   if (ST.tab !== 'desempenho') return;
-  const since = Date.now() - 30 * DAY, log = all.filter(r => r.id > since);
+  const since = Date.now() - 30 * DAY, log = all.filter(r => r.id > since), prevLog = all.filter(r => r.id <= since && r.id > since - 30 * DAY);
   const hist = histFor(ids), today = dayStart();
   const weeks = []; for (let w = 11; w >= 0; w--) { let s = 0; for (let d = 0; d < 7; d++) s += (hist[dayKey(today - (w * 7 + d) * DAY + 6 * 3600e3)] || [0])[0] || 0; weeks.push(s); }
   let d30 = 0, d90 = 0; for (let i = 0; i < 90; i++) if ((hist[dayKey(today - i * DAY + 6 * 3600e3)] || [0])[0]) { d90++; if (i < 30) d30++; }
@@ -1588,9 +1589,17 @@ async function drawPerf(ids){
       const name = ar.key ? AREAS.find(x => x[0] === ar.key)[1] : (path[1] || path[0]);
       const g = byArea.get(name) || { n: 0, w: 0, ms: 0 }; g.n++; if (r.ease === 1) g.w++; g.ms += r.time || 0; byArea.set(name, g);
     }
+    const before = new Map();
+    for (const r of prevLog) {
+      const c = A.cards.get(r.cid), p = c && A.pkgs.get(c.pkg); if (!p) continue;
+      const path = p.decks[c.did] || [p.name], ar = areaOfPath(path);
+      const name = ar.key ? AREAS.find(x => x[0] === ar.key)[1] : (path[1] || path[0]);
+      const g = before.get(name) || { n: 0, w: 0 }; g.n++; if (r.ease === 1) g.w++; before.set(name, g);
+    }
+    for (const [nm, g] of byArea) { const b = before.get(nm); g.prev = b && b.n >= 5 ? (b.n - b.w) / b.n : null; }
     const rowsA = [...byArea.entries()].filter(([, g]) => g.n >= 5).sort((x, y) => (x[1].n - x[1].w) / x[1].n - (y[1].n - y[1].w) / y[1].n);
     if (rowsA.length) html += '<div class="paper" style="margin-top:14px"><div class="head"><span>Por área, da que você mais erra para a que mais acerta</span></div><div class="body"><table class="perf"><thead><tr><th scope="col">Área</th><th scope="col">Acerto</th><th scope="col">Respostas</th><th scope="col">Tempo</th></tr></thead><tbody>' +
-      rowsA.map(([nm, g]) => { const acc = (g.n - g.w) / g.n; return '<tr><th scope="row">' + esc(nm) + '</th><td class="' + (acc < 0.8 ? 'bad' : acc < 0.9 ? 'warn' : 'ok') + '">' + Math.round(acc * 100) + '%</td><td>' + g.n + '</td><td>' + Math.round(g.ms / g.n / 1000) + ' s</td></tr>'; }).join('') + '</tbody></table><p class="note" style="margin:8px 0 0">Só áreas com 5 respostas ou mais nos últimos 30 dias.</p></div></div>';
+      rowsA.map(([nm, g]) => { const acc = (g.n - g.w) / g.n; return '<tr><th scope="row">' + esc(nm) + '</th><td class="' + (acc < 0.8 ? 'bad' : acc < 0.9 ? 'warn' : 'ok') + '">' + Math.round(acc * 100) + '%' + (g.prev == null ? '' : trendHtml(acc, g.prev, 'pct').replace('class="tr', 'class="tr blk')) + '</td><td>' + g.n + '</td><td>' + Math.round(g.ms / g.n / 1000) + ' s</td></tr>'; }).join('') + '</tbody></table><p class="note" style="margin:8px 0 0">Só áreas com 5 respostas ou mais nos últimos 30 dias. A seta compara o acerto com os 30 dias anteriores.</p></div></div>';
     const per = [['Madrugada', 0, 5], ['Manhã', 5, 12], ['Tarde', 12, 18], ['Noite', 18, 24]].map(([nm, a, b]) => { const l = log.filter(r => { const h = new Date(r.id).getHours(); return h >= a && h < b; }); return [nm, l.length, l.length ? ok(l) / l.length : 0]; }).filter(x => x[1] >= 20);
     if (per.length >= 2) html += '<div class="paper" style="margin-top:14px"><div class="head"><span>Acerto por horário</span></div><div class="body"><div class="rows2">' + per.map(x => '<span>' + x[0] + '</span><b>' + Math.round(x[2] * 100) + '%<small> de ' + x[1] + '</small></b>').join('') + '</div></div></div>';
   }
@@ -3850,6 +3859,8 @@ function drawStats(){
   drawGeneralStats();
 }
 $('statsBody').addEventListener('click', e => {
+  const ev = e.target.closest('[data-evo]');
+  if (ev) { EVO.span = Number(ev.dataset.evo); drawStats(); return; }
   const tr = e.target.closest('[data-tr]');
   if (tr) { ST.trail = ST.trail.slice(0, Number(tr.dataset.tr)); const top = NAV[NAV.length - 1]; if (top) top.params.trail = ST.trail.slice(); drawStats(); return; }
   const w = e.target.closest('[data-weak]');
@@ -3863,6 +3874,71 @@ $('statsBody').addEventListener('click', e => {
     openTopicSheet(r.key === '\x00' ? ST.trail[ST.trail.length - 1] : r.name, r.list);
   }
 });
+// ---------- evolução: compara um período com o anterior ----------
+function sumHist(hist, fromDay, n){   // fromDay = 0 é hoje; soma n dias para trás a partir dele
+  const today = dayStart(), s = [0,0,0,0,0]; let days = 0;
+  for (let i = fromDay; i < fromDay + n; i++) { const a = hist[dayKey(today - i * DAY + 6 * 3600e3)]; if (!a) continue; for (let j = 0; j < 5; j++) s[j] += a[j] || 0; if (a[0]) days++; }
+  return { ans: s[0], revN: s[1], revOk: s[2], news: s[3], wrong: s[4], days };
+}
+function streakInfo(hist){
+  const keys = Object.keys(hist).filter(k => hist[k] && hist[k][0] > 0).sort();
+  if (!keys.length) return { cur: 0, best: 0 };
+  const today = dayStart(), has = new Set(keys);
+  let cur = 0; for (let i = has.has(dayKey()) ? 0 : 1; has.has(dayKey(today - i * DAY + 6 * 3600e3)); i++) cur++;
+  let best = 0, run = 0, prev = null;
+  for (const k of keys) { const t = Date.parse(k + 'T12:00:00'); run = prev != null && Math.round((t - prev) / DAY) === 1 ? run + 1 : 1; best = Math.max(best, run); prev = t; }
+  return { cur, best: Math.max(best, cur) };
+}
+// seta de tendência: up = bom quando sobe; pts = diferença em pontos percentuais
+function trendHtml(now, before, kind){
+  if (now == null || before == null) return '<small class="tr na">sem comparação</small>';
+  let d, txt;
+  if (kind === 'pct') { d = Math.round((now - before) * 100); txt = (d > 0 ? '+' : '') + d + ' pts'; }
+  else if (kind === 'days') { d = now - before; txt = (d > 0 ? '+' : '') + d + (Math.abs(d) === 1 ? ' dia' : ' dias'); }
+  else { if (!before) return now ? '<small class="tr up">antes 0</small>' : '<small class="tr eq">= igual</small>'; d = Math.round((now - before) / before * 100); txt = (d > 0 ? '+' : '') + d + '%'; }
+  const cls = kind === 'days' ? (d === 0 ? 'eq' : d > 0 ? 'up' : 'down') : Math.abs(d) < (kind === 'pct' ? 2 : 5) ? 'eq' : d > 0 ? 'up' : 'down';
+  if (cls === 'eq' && kind !== 'pct') txt = 'igual';
+  return '<small class="tr ' + cls + '">' + (cls === 'eq' ? '= ' : cls === 'up' ? '▲ ' : '▼ ') + txt + '</small>';
+}
+const EVO = { span: 7 };
+function evoHtml(hist){
+  const n = EVO.span, A1 = sumHist(hist, 0, n), B1 = sumHist(hist, n, n);
+  const rate = (x, y) => y >= 5 ? x / y : null;
+  const accA = rate(A1.ans - A1.wrong, A1.ans), accB = rate(B1.ans - B1.wrong, B1.ans);
+  const retA = rate(A1.revOk, A1.revN), retB = rate(B1.revOk, B1.revN);
+  const row = (label, val, tr) => '<span>' + label + '</span><b>' + val + ' ' + tr + '</b>';
+  return '<div class="paper" style="margin-top:14px"><div class="head"><span>Sua evolução</span>' +
+      '<span class="evotabs" role="radiogroup" aria-label="Período"><button data-evo="7"' + (n === 7 ? ' aria-checked="true"' : ' aria-checked="false"') + ' role="radio">7 dias</button><button data-evo="30"' + (n === 30 ? ' aria-checked="true"' : ' aria-checked="false"') + ' role="radio">30 dias</button></span></div>' +
+    '<div class="body"><p class="note" style="margin:0 0 10px">Últimos ' + n + ' dias comparados com os ' + n + ' dias antes deles.</p><div class="rows2 evo">' +
+      row('Respostas', A1.ans, trendHtml(A1.ans, B1.ans, 'n')) +
+      row('Acerto geral', fmtPct(accA), trendHtml(accA, accB, 'pct')) +
+      row('Retenção nas revisões', fmtPct(retA), trendHtml(retA, retB, 'pct')) +
+      row('Dias estudados', A1.days + ' de ' + n, trendHtml(A1.days, B1.days, 'days')) +
+      row('Cards novos', A1.news, trendHtml(A1.news, B1.news, 'n')) +
+      '<span>Tempo estudando</span><b id="evoTime">…</b>' +
+      '<span>Tempo por card</span><b id="evoPace">…</b>' +
+    '</div></div></div>';
+}
+async function fillEvoTime(ids){
+  const n = EVO.span, now = Date.now(), all = (await Store.getAll('revlog')).filter(r => ids.includes(r.pkg) && r.id > now - 2 * n * DAY);
+  if (!$('evoTime')) return;
+  const cur = all.filter(r => r.id > now - n * DAY), old = all.filter(r => r.id <= now - n * DAY);
+  const ms = l => l.reduce((s, r) => s + (r.time || 0), 0), fmtM = m => m >= 90 ? (m / 60).toFixed(1).replace('.', ',') + ' h' : Math.round(m) + ' min';
+  const pace = l => l.length >= 5 ? ms(l) / l.length / 1000 : null;
+  const pA = pace(cur), pB = pace(old);
+  $('evoTime').innerHTML = cur.length ? fmtM(ms(cur) / 60000) + ' ' + trendHtml(ms(cur), old.length ? ms(old) : null, 'n') : '<small class="tr na">só conta o que foi feito aqui no app</small>';
+  // tempo por card: menos é mais rápido (seta neutra, não é bom nem ruim por si só)
+  $('evoPace').innerHTML = pA == null ? '–' : Math.round(pA) + ' s' + (pB == null ? ' <small class="tr na">sem comparação</small>' : ' <small class="tr eq">antes ' + Math.round(pB) + ' s</small>');
+}
+function constancyHtml(hist){
+  const s = streakInfo(hist), w4 = sumHist(hist, 0, 28).days, perWeek = (w4 / 4).toFixed(1).replace('.', ',').replace(',0', '');
+  const today = dayStart(); let dots = '';
+  for (let i = 27; i >= 0; i--) { const a = hist[dayKey(today - i * DAY + 6 * 3600e3)]; const v = a ? a[0] : 0; dots += '<i class="' + (v >= 50 ? 'd3' : v >= 20 ? 'd2' : v ? 'd1' : '') + (i === 0 ? ' today' : '') + '"></i>'; }
+  return '<div class="paper" style="margin-top:14px"><div class="head"><span>Constância</span><span>últimas 4 semanas</span></div><div class="body">' +
+    '<div class="statgrid" style="margin-top:0"><div class="stat"><b>' + s.cur + '</b><span>' + (s.cur === 1 ? 'dia seguido' : 'dias seguidos') + '</span></div><div class="stat"><b>' + s.best + '</b><span>seu recorde</span></div><div class="stat"><b>' + perWeek + '</b><span>dias por semana</span></div></div>' +
+    '<div class="dots" role="img" aria-label="Estudou em ' + w4 + ' dos últimos 28 dias">' + dots + '</div>' +
+    '<p class="note" style="margin:8px 0 0">Cada quadrado é um dia (o último é hoje). Cor mais forte é mais cards.</p></div></div>';
+}
 function drawGeneralStats(){
   const scope = $('statsScope').value;
   const ids = scope ? [scope] : [...A.pkgs.keys()];
@@ -3908,7 +3984,7 @@ function drawGeneralStats(){
       '<div class="stat"><b>' + t[0] + '</b><span>respostas</span></div>' +
       '<div class="stat"><b>' + (t[1] ? Math.round(t[2] / t[1] * 100) + '%' : '–') + '</b><span>acerto em revisões</span></div>' +
       '<div class="stat"><b>' + t[3] + '</b><span>novos vistos</span></div>' +
-    '</div>' +
+    '</div>' + evoHtml(hist) + constancyHtml(hist) +
     '<div class="chart"><div class="paper"><div class="head"><span>Últimos 30 dias</span><span>média de ' + avg + ' por dia</span></div><div class="body">' +
       barSvg(answers, 'Respostas por dia nos últimos 30 dias', 'var(--accent)') +
       '<div class="axis"><span>' + fmtD(days[0]) + '</span><span>hoje</span></div>' +
@@ -3926,6 +4002,7 @@ function drawGeneralStats(){
       '<div class="mix">' + seg(nNew, 'var(--new)') + seg(nLrn, 'var(--lrn)') + seg(nYoung, 'var(--hard)') + seg(nMature, 'var(--rev)') + seg(nSusp, 'var(--muted)') + '</div>' +
       '<div class="mixlegend">' + li('var(--new)', 'Novos', nNew) + li('var(--lrn)', 'Aprendendo', nLrn) + li('var(--hard)', 'Jovens', nYoung) + li('var(--rev)', 'Maduros', nMature) + (nSusp ? li('var(--muted)', 'Suspensos', nSusp) : '') + '</div>' +
       '<p>Maduro é o card com intervalo de 21 dias ou mais.</p></div>';
+  fillEvoTime(ids);
 }
 
 // ---------- novo card ----------

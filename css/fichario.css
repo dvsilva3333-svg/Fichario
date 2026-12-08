@@ -673,3 +673,18 @@ details.bmore summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--
 @media (max-width:379px){.ordseg{gap:4px}.ordseg b{font-size:12.5px}.ordseg small{font-size:11px}.order .dot{width:7px;height:7px}}
 .headsub{flex-basis:100%;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 10px}
 .waitred{font-size:12.5px;color:var(--muted)}
+
+/* evolução e constância */
+.evotabs{display:inline-flex;gap:4px}
+.evotabs button{font:inherit;font-size:12.5px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
+.evotabs button[aria-checked="true"]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.rows2.evo b{font-size:16px;white-space:nowrap}
+.tr{font-size:12px;font-weight:600;margin-left:4px}
+.tr.up{color:var(--good)} .tr.down{color:var(--again)} .tr.eq,.tr.na{color:var(--muted);font-weight:400}
+.dots{display:grid;grid-template-columns:repeat(14,1fr);gap:4px;margin-top:12px}
+.dots i{aspect-ratio:1;border-radius:4px;background:var(--field);border:1px solid var(--line)}
+.dots i.d1{background:color-mix(in srgb,var(--accent) 35%,transparent);border-color:transparent}
+.dots i.d2{background:color-mix(in srgb,var(--accent) 65%,transparent);border-color:transparent}
+.dots i.d3{background:var(--accent);border-color:transparent}
+.dots i.today{outline:2px solid var(--ink);outline-offset:1px}
+.tr.blk{display:block;margin:2px 0 0}
