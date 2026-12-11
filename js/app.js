@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.16.0';
+const APP_VERSION = '1.17.0';
 const CHANGES = [
+  ['1.17.0', '10/12/2026', 'Controle de carga no Plano de estudo: simula as respostas por dia com 0, 10, 20, 30 ou 40 novos; aviso de dia pesado na tela inicial'],
   ['1.16.0', '07/12/2026', 'Lupa na tela inicial para buscar cards em todos os decks de uma vez'],
   ['1.15.0', '07/12/2026', 'Quadro Hoje com tempo estimado e Estudar tudo; tela do deck mais enxuta com Gerenciar deck; cards confortáveis no modo escuro'],
   ['1.14.0', '07/12/2026', 'Estatísticas: evolução da semana e do mês comparada com o período anterior, constância (sequência, recorde, dias por semana) e tendência por área'],
@@ -1063,9 +1064,11 @@ function todayBoxHtml(){
   const answers = n * 2 + l + r, mins = A.pace ? Math.max(1, Math.round(answers * A.pace / 60)) : 0;
   const tm = !mins ? '' : ' · uns ' + (mins >= 90 ? (Math.round(mins / 6) / 10).toFixed(1).replace('.', ',').replace(',0', '') + ' h' : mins + ' min');
   const part = (v, cls, um, varios) => v ? '<i class="' + cls + '">' + v + ' ' + (v === 1 ? um : varios) + '</i>' : '';
+  const fc = forecast(8).slice(1), avg7 = fc.reduce((s, x) => s + x, 0) / 7, hi = fc.indexOf(Math.max(...fc));
+  const warn = fc[hi] >= 100 && fc[hi] >= avg7 * 1.4 ? '<p class="tbwarn">Atenção: ' + new Date(dayStart() + (hi + 1) * DAY + 12 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'long' }) + ' vai ter umas ' + fc[hi] + ' revisões. Vale adiantar um pouco ou abrir menos novos.</p>' : '';
   return '<div class="todaybox"><div class="tbtop"><span class="tblbl">Hoje</span><b>' + plural(total, 'card', 'cards') + tm + '</b></div>' +
     '<div class="tbparts">' + [part(n, 'n', 'novo', 'novos'), part(l, 'l', 'vermelho', 'vermelhos'), part(r, 'r', 'verde', 'verdes')].filter(Boolean).join('<span>·</span>') + '</div>' +
-    '<button class="primary" id="studyEverything" data-first="' + esc(firstWith[0]) + '">' + (firstWith.length > 1 ? 'Estudar tudo' : 'Estudar') + '</button></div>';
+    warn + '<button class="primary" id="studyEverything" data-first="' + esc(firstWith[0]) + '">' + (firstWith.length > 1 ? 'Estudar tudo' : 'Estudar') + '</button></div>';
 }
 RENDER.home = function(){
   drawGame(); drawHeat(); drawBkBanner(); bkStatus();
@@ -1578,7 +1581,8 @@ async function drawPlan(){
   }
   html += '<div class="paper" style="margin-top:14px"><div class="head"><span>Revisões já agendadas, próximos 30 dias</span><span>hoje ' + fc[0] + '</span></div><div class="body">' + barSvg(fc, 'Revisões agendadas por dia nos próximos 30 dias', 'var(--accent)') +
     '<p class="note" style="margin:8px 0 0">Só os cards que você já estudou. Cada card novo que entrar soma a isso.</p></div></div>';
-  $('plOut').innerHTML = html;
+  $('plOut').innerHTML = '<div id="plLoad"></div>' + html;
+  drawLoad(cap, secPer);
 }
 RENDER.plan = function(){ show('plan', 'Plano de estudo', true); drawPlan(); };
 $('plExam').addEventListener('change', e => { PLAN.exam = e.target.value || ''; savePlan(); drawPlan(); });
@@ -1587,6 +1591,93 @@ $('plRet').addEventListener('change', e => { A.prefs.retention = Number(e.target
 $('plMaxRev').addEventListener('change', e => { PLAN.maxRev = Number(e.target.value) || 0; savePlan(); drawPlan(); });
 $('plOut').addEventListener('click', e => { const b = e.target.closest('#plApply'); if (!b) return; A.prefs.newPerDay = Number(b.dataset.n); savePrefs(); toast('Cards novos por dia: ' + A.prefs.newPerDay + '.'); drawPlan(); });
 $('planBtnHome').addEventListener('click', () => go('plan'));
+
+// ---------- controle de carga: simula as respostas por dia nas próximas semanas ----------
+// Para cada card já estudado, usa o estado real dele (FSRS) e sorteia se você lembra pela chance de lembrar
+// naquele dia; os novos entram no ritmo escolhido. É uma conta, não muda nenhum card.
+function rng32(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+async function simulateLoad(newPerDay, days){
+  const L = window.FSRS; if (!L) return null;
+  const sim = L.fsrs(L.generatorParameters({ request_retention: A.prefs.retention, maximum_interval: 36500, enable_fuzz: false, enable_short_term: true, learning_steps: ['1m','10m'], relearning_steps: ['10m'] }));
+  const start = dayStart(), out = new Array(days).fill(0), news = new Array(days).fill(0), buckets = Array.from({ length: days }, () => []);
+  const rnd = rng32(20261210), pools = new Map();
+  for (const c of A.cards.values()) {
+    if (c.susp || !A.pkgs.has(c.pkg)) continue;
+    const st = A.states.get(c.id);
+    if (!st || st.st === 0) { pools.set(c.pkg, (pools.get(c.pkg) || 0) + 1); continue; }
+    const i = Math.max(0, Math.floor((st.d - start) / DAY)); if (i < days) buckets[i].push(C.toFsrs(st));
+  }
+  const place = (card, i) => { const j = Math.max(i + 1, Math.floor((+card.due - start) / DAY)); if (j < days) buckets[j].push(card); };
+  for (let i = 0; i < days; i++) {
+    const t = new Date(start + i * DAY + 14 * 3600e3);
+    for (const card of buckets[i]) {
+      out[i]++;
+      let R = A.prefs.retention; try { const r = Number(sim.get_retrievability(card, t, false)); if (isFinite(r) && r > 0) R = r; } catch(e) {}
+      let c2;
+      if (card.state === 1 || card.state === 3 || rnd() < R) c2 = sim.next(card, t, L.Rating.Good).card;
+      else { out[i]++; c2 = sim.next(card, t, L.Rating.Again).card; c2 = sim.next(c2, new Date(Math.max(+c2.due, +t)), L.Rating.Good).card; }
+      place(c2, i);
+    }
+    // novos do dia: cada deck abre até o limite (hoje, desconta os que você já abriu)
+    for (const [pkg, left] of pools) {
+      const k = Math.min(left, Math.max(0, newPerDay - (i === 0 ? newDone(pkg) : 0))); if (!k) continue;
+      pools.set(pkg, left - k); news[i] += k;
+      for (let j = 0; j < k; j++) {
+        let c3 = L.createEmptyCard(t); out[i] += 2;
+        if (rnd() < 0.25) { c3 = sim.next(c3, t, L.Rating.Again).card; out[i]++; }
+        c3 = sim.next(c3, t, L.Rating.Good).card; c3 = sim.next(c3, new Date(Math.max(+c3.due, +t)), L.Rating.Good).card;
+        place(c3, i);
+      }
+    }
+    if (i % 5 === 4) await new Promise(r => setTimeout(r));
+  }
+  let left = 0; for (const v of pools.values()) left += v;
+  return { out, news, left, total: news.reduce((x, y) => x + y, 0) + left };
+}
+const LOADV = { sel: null, cache: new Map(), key: '' };
+function loadSvg(values, cap){
+  // a escala ignora hoje (que pode ter centenas de atrasados) para os outros dias não sumirem; hoje fica cortado no topo
+  const W = 330, H = 130, n = values.length, max = Math.max(1, cap || 0, ...values.slice(1)) * 1.12, gap = 2, bw = (W - gap * (n - 1)) / n, top = 14, ch = H - top - 16;
+  let g = '';
+  values.forEach((v, i) => {
+    const h = v ? Math.max(2, Math.min(ch + top - 2, Math.round(v / max * ch))) : 1, over = cap && v > cap;
+    if (v > max) g += '<text x="' + (i * (bw + gap) + bw + 3).toFixed(1) + '" y="10" font-size="10" fill="var(--hard)">' + (i ? '' : 'hoje: ') + v + '</text>';
+    g += '<rect x="' + (i * (bw + gap)).toFixed(1) + '" y="' + (top + ch - h) + '" width="' + bw.toFixed(1) + '" height="' + h + '" rx="1.5" style="fill:' + (over ? 'var(--hard)' : 'var(--accent)') + '"><title>' + (i ? 'Daqui a ' + i + (i === 1 ? ' dia' : ' dias') : 'Hoje') + ': ' + v + ' respostas</title></rect>';
+  });
+  if (cap) { const y = (top + ch - cap / max * ch).toFixed(1); g += '<line x1="0" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="var(--ink)" stroke-width="1" stroke-dasharray="4 3" opacity=".55"/>'; }
+  for (const i of [0, 7, 14, 21, 28]) if (i < n) g += '<text x="' + (i ? (i * (bw + gap) + bw / 2).toFixed(1) : 0) + '" y="' + (H - 3) + '" text-anchor="' + (i ? 'middle' : 'start') + '" font-size="10" fill="var(--muted)">' + (i ? '+' + i + 'd' : 'hoje') + '</text>';
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Respostas previstas por dia nos próximos ' + n + ' dias">' + g + '</svg>';
+}
+async function drawLoad(cap, secPer){
+  const box = $('plLoad'); if (!box) return;
+  const cur = A.prefs.newPerDay, opts = [...new Set([0, 10, 20, 30, 40, cur])].sort((x, y) => x - y);
+  if (LOADV.sel == null || !opts.includes(LOADV.sel)) LOADV.sel = cur;
+  // os cálculos ficam guardados enquanto nada muda (cards, progresso, retenção)
+  const key = A.states.size + '|' + A.cards.size + '|' + A.prefs.retention + '|' + dayKey() + '|' + [...A.pkgs.keys()].map(newDone).join(',');
+  if (key !== LOADV.key) { LOADV.cache.clear(); LOADV.key = key; }
+  if (!LOADV.cache.has(LOADV.sel)) { box.innerHTML = '<div class="paper" style="margin-top:14px"><div class="head"><span>Carga das próximas semanas</span></div><div class="body"><p class="note" style="margin:0">Calculando…</p></div></div>'; }
+  for (const n of [LOADV.sel].concat(opts)) if (!LOADV.cache.has(n)) LOADV.cache.set(n, await simulateLoad(n, 30));
+  const r = LOADV.cache.get(LOADV.sel); if (!r) { box.innerHTML = ''; return; }
+  const mins = v => Math.round(v * secPer / 60), avg = v => Math.round(v.slice(1).reduce((s, x) => s + x, 0) / (v.length - 1));
+  const peakI = r.out.slice(1).reduce((bi, v, i, arr) => v > arr[bi] ? i : bi, 0) + 1, peak = r.out[peakI];
+  const over = r.out.slice(1).filter(v => v > cap).length;
+  const date = i => new Date(dayStart() + i * DAY + 12 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'numeric' }).replace('.', '');
+  const lastNew = r.news.reduce((li, v, i) => v ? i : li, -1);
+  const rows = opts.map(n => { const x = LOADV.cache.get(n); const av = avg(x.out), pk = Math.max(...x.out.slice(1)); return '<tr' + (n === LOADV.sel ? ' class="on"' : '') + '><td>' + n + (n === cur ? ' <small>atual</small>' : '') + '</td><td>' + av + '</td><td>' + pk + '</td><td>' + mins(av) + ' min</td></tr>'; }).join('');
+  box.innerHTML = '<div class="paper" style="margin-top:14px"><div class="head"><span>Carga das próximas semanas</span><span>simulação</span></div><div class="body">' +
+    '<p style="margin:0 0 8px">Com quantos novos por dia?</p><div class="loadseg" role="radiogroup" aria-label="Novos por dia">' + opts.map(n => '<button role="radio" aria-checked="' + (n === LOADV.sel) + '" data-ld="' + n + '">' + n + (n === cur ? '<small>atual</small>' : '') + '</button>').join('') + '</div>' +
+    '<div class="statgrid"><div class="stat"><b>' + avg(r.out) + '</b><span>respostas por dia, em média</span></div><div class="stat"><b>' + peak + '</b><span>no dia mais pesado (' + date(peakI) + ')</span></div><div class="stat"><b>' + mins(avg(r.out)) + ' min</b><span>por dia, no seu ritmo</span></div></div>' +
+    loadSvg(r.out, cap) +
+    '<p class="note" style="margin:6px 0 0">Barras laranja passam dos ' + PLAN.minutes + ' min que você reservou (linha tracejada, cerca de ' + cap + ' respostas).' + (over ? ' São ' + over + (over === 1 ? ' dia assim' : ' dias assim') + ' no próximo mês.' : ' Nenhum dia passa disso.') + (r.left === 0 && LOADV.sel && lastNew >= 0 && lastNew < 29 ? (lastNew === 0 ? ' Os novos acabam hoje.' : ' Os novos acabam em ' + lastNew + (lastNew === 1 ? ' dia' : ' dias') + ', e a carga cai depois.') : '') + '</p>' +
+    (r.total < 150 ? '<p class="note" style="margin:6px 0 0">Você tem só ' + plural(r.total, 'card novo', 'cards novos') + ' para abrir, então as opções quase não mudam a carga. A diferença aparece quando você importar mais.</p>' : '') +
+    '<table class="perf loadtab"><thead><tr><th>Novos/dia</th><th>Média</th><th>Pico</th><th>Tempo</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    (LOADV.sel !== cur ? '<button class="primary" id="ldApply" style="margin-top:12px">Usar ' + LOADV.sel + ' novos por dia</button>' : '') +
+    '<p class="note" style="margin:10px 0 0">Conta com o seu progresso real e com a retenção de ' + Math.round(A.prefs.retention * 100) + '%. "Respostas" inclui as repetições do mesmo dia quando você erra ou aprende um novo. É uma estimativa: não muda nenhum card.</p></div></div>';
+}
+$('plOut').addEventListener('click', e => {
+  const b = e.target.closest('[data-ld]'); if (b) { LOADV.sel = Number(b.dataset.ld); drawPlan(); return; }
+  if (e.target.closest('#ldApply')) { A.prefs.newPerDay = LOADV.sel; savePrefs(); toast('Cards novos por dia: ' + A.prefs.newPerDay + '.'); drawPlan(); }
+});
 
 // ---------- desempenho (estatísticas avançadas) ----------
 async function drawPerf(ids){
