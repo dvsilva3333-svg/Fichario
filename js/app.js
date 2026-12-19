@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.18.0';
+const APP_VERSION = '1.18.1';
 const CHANGES = [
+  ['1.18.1', '18/12/2026', 'Janelas compridas (como a ficha do tema) agora rolam no iPhone'],
   ['1.18.0', '18/12/2026', 'Cronograma: temas do MEDCURSO por semana, dever de questões no dia seguinte à aula e revisões de 1 semana a 6 meses, com desempenho por área'],
   ['1.17.0', '10/12/2026', 'Controle de carga no Plano de estudo: simula as respostas por dia com 0, 10, 20, 30 ou 40 novos; aviso de dia pesado na tela inicial'],
   ['1.16.0', '07/12/2026', 'Lupa na tela inicial para buscar cards em todos os decks de uma vez'],
@@ -530,7 +531,7 @@ async function deleteFolderAll(pkg, path){
   await Store.putMany('pkgs', [p]); R.decksDirty = true; scheduleSync();
   return gone.length;
 }
-function closeFolderSheet(){ $('fsheet').hidden = true; $('fsBody').innerHTML = ''; }
+function closeFolderSheet(){ $('fsheet').hidden = true; $('fsBody').innerHTML = ''; delete $('fsBody').dataset.cr; document.documentElement.classList.remove('sheetopen'); }
 $('fsheet').addEventListener('click', e => { if (e.target === $('fsheet')) closeFolderSheet(); });
 function openFolderActions(pkg, node){
   const path = node.path; const did = deckIdByPath(pkg, path);
@@ -1788,6 +1789,7 @@ function openTema(id){
     const sub = r ? 'Feita em ' + crFmt(r.d) + (r.n ? ' · ' + r.ok + '/' + r.n + ' (' + Math.round(r.ok / r.n * 100) + '%)' : '') : !t.steps.pos ? 'Depois do dever' : i > nxt ? 'Depois da anterior' : (late ? 'Venceu em ' : due === today ? 'Vence hoje, ' : 'Vence em ') + crFmt(due);
     return '<li><button class="crstep' + (r ? ' on' : '') + (late ? ' late' : '') + '" data-rev="' + i + '"' + (!r && (i !== nxt || !t.steps.pos) ? ' disabled' : '') + '><span class="crbox" aria-hidden="true">' + (r ? '✓' : '') + '</span><b>Revisão ' + lb + '</b><small>' + crQ(t, i) + ' questões · ' + sub + '</small></button></li>';
   }).join('');
+  const keep = $('fsBody').dataset.cr === id && !$('fsheet').hidden ? $('fsBody').scrollTop : 0;
   $('fsHead').textContent = 'Semana ' + t.wk + ' · ' + (crArea(t) || 'Tema');
   $('fsBody').innerHTML = '<p class="crtitle">' + esc(t.title) + '</p>' +
     (t.bonus.length ? '<details class="crbonus"><summary>' + plural(t.bonus.length, 'aula bônus', 'aulas bônus') + '</summary><ul>' + t.bonus.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul></details>' : '') +
@@ -1797,7 +1799,7 @@ function openTema(id){
     '<p class="sectionlabel">Revisões</p><ul class="crsteps">' + revHtml + '</ul>' +
     '<div id="crAsk" hidden></div>' +
     '<div class="stack" style="margin-top:14px"><button class="secondary" id="crCards">Buscar cards deste tema</button><button class="textbtn" id="crClose" style="justify-self:center">Fechar</button></div>';
-  $('fsheet').hidden = false;
+  $('fsheet').hidden = false; $('fsBody').dataset.cr = id; $('fsBody').scrollTop = keep;
   const redraw = () => { openTema(id); if (A.view === 'crono') RENDER.crono({}); };
   $('crClose').addEventListener('click', closeFolderSheet);
   $('crDv').addEventListener('change', async () => { const v = parseInt($('crDv').value, 10); if (v >= 0) { t.dever = v; await saveCrono(); if (A.view === 'crono') RENDER.crono({}); } });

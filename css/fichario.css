@@ -753,3 +753,10 @@ details.bmore summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--
 .crnums{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center}
 .crbtns{display:grid;gap:8px;margin-top:10px}
 .crdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+
+/* janelas e folhas mais altas que a tela rolam por dentro (iPhone) */
+.overlay .box{display:flex;flex-direction:column;max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px)}
+.overlay .box .head{flex:none}
+.overlay .box .body{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;min-height:0;flex:1 1 auto}
+.sheet .box{max-height:92vh;max-height:92dvh}
+.overlay{overscroll-behavior:contain;touch-action:pan-y}
