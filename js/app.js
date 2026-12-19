@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.18.3';
+const APP_VERSION = '1.18.4';
 const CHANGES = [
+  ['1.18.4', '18/12/2026', 'Cronograma: todo tema começa como novo nas questões; o desempenho de 2026 só conta se ligado nos ajustes'],
   ['1.18.3', '18/12/2026', 'Cronograma: com 80% ou mais no dever, tema já estudado pula a revisão de 1 semana (tema novo continua com ela)'],
   ['1.18.2', '18/12/2026', 'Cronograma: a semana pode começar em qualquer dia (ex.: sábado da aula do MEDCURSO)'],
   ['1.18.1', '18/12/2026', 'Janelas compridas (como a ficha do tema) agora rolam no iPhone'],
@@ -1591,8 +1592,9 @@ function crDueList(){
 const crQ = (t, i) => (t.q && t.q[i]) || CR_DEFQ[i];
 // dever: as questões do tema, feitas no dia seguinte à aula (cada tema tem a sua quantidade)
 const crDever = t => t.dever || CR.deverDef || 30;
-// tema já estudado antes (veio com desempenho de 2026 ou você marcou): só nele a regra dos 80% pula a revisão de 1 semana
-const crSeen = t => t.seen != null ? !!t.seen : !!t.prev;
+// tema já estudado antes: só nele a regra dos 80% pula a revisão de 1 semana.
+// Padrão: todo tema começa como novo (questões do zero); o desempenho de 2026 só conta se você ligar nos ajustes.
+const crSeen = t => t.seen != null ? !!t.seen : (CR.use2026 ? !!t.prev : false);
 const crDeverDue = t => t.steps.aula && !t.steps.pos ? crAdd(t.steps.aula, 1) : null;
 function crTodayPlan(){
   const wk = crWeekNow(), aulas = CR.temas.filter(t => !t.steps.aula && t.wk <= wk).sort((a, b) => a.wk - b.wk);
@@ -1722,6 +1724,7 @@ function crSemanas(){
     '<label>Questões do dever, padrão por tema<input class="inp" id="crDevDef" type="number" min="0" max="500" step="5" value="' + (CR.deverDef || 30) + '"></label>' +
     '<label>Tempo de uma aula (min)<input class="inp" id="crAula" type="number" min="10" max="600" step="5" value="' + (CR.aulaMin || 90) + '"></label>' +
     '<label>Tempo por questão (min)<input class="inp" id="crQmin" type="number" min="0.5" max="10" step="0.5" value="' + (CR.qMin || 2) + '"></label>' +
+    '<label class="chk" style="margin:4px 0 0"><input type="checkbox" id="crUse2026"' + (CR.use2026 ? ' checked' : '') + '><span>Usar o desempenho de 2026<small class="note" style="display:block">Desligado: todo tema conta como novo e sempre tem a revisão de 1 semana. Você ainda pode marcar um tema como "já estudado" na ficha dele.</small></span></label>' +
     '<button class="secondary" id="crRestart">Recomeçar desta semana</button>' +
     '<p class="note" style="margin:-4px 0 6px">Empurra as aulas que faltam para começarem nesta semana. O que você já fez e as revisões continuam iguais.</p>' +
     '<button class="secondary" id="crImport">Importar outro cronograma (.csv)</button>' +
@@ -1773,6 +1776,7 @@ $('crBody').addEventListener('change', async e => {
   const id = e.target.id;
   if (id === 'crStart' && e.target.value) CR.start = e.target.value;
   else if (id === 'crMax') CR.maxRev = Number(e.target.value);
+  else if (id === 'crUse2026') CR.use2026 = e.target.checked;
   else if (id === 'crDevDef') { CR.deverDef = Math.max(0, parseInt(e.target.value, 10) || 30); }
   else if (id === 'crAula') CR.aulaMin = Math.max(10, Number(e.target.value) || 90);
   else if (id === 'crQmin') CR.qMin = Math.max(0.5, Number(e.target.value) || 2);
