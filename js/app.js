@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.18.0';
 const CHANGES = [
+  ['1.18.0', '18/12/2026', 'Cronograma: temas do MEDCURSO por semana, dever de questões no dia seguinte à aula e revisões de 1 semana a 6 meses, com desempenho por área'],
   ['1.17.0', '10/12/2026', 'Controle de carga no Plano de estudo: simula as respostas por dia com 0, 10, 20, 30 ou 40 novos; aviso de dia pesado na tela inicial'],
   ['1.16.0', '07/12/2026', 'Lupa na tela inicial para buscar cards em todos os decks de uma vez'],
   ['1.15.0', '07/12/2026', 'Quadro Hoje com tempo estimado e Estudar tudo; tela do deck mais enxuta com Gerenciar deck; cards confortáveis no modo escuro'],
@@ -1018,7 +1019,7 @@ function refresh(){ const top = NAV[NAV.length - 1]; if (!top) return; if (['hom
 function show(view, title, small){
   try { if (LB.open) lbClose(); } catch(e) {}
   A.view = view;
-  for (const v of ['home','empty','deck','manage','tags','browse','edit','wrong','study','stats','settings','errors','errdetail','newcard','lesson','mcq','focus','plan','bancas']) $(v).hidden = v !== view;
+  for (const v of ['home','empty','deck','manage','tags','browse','edit','wrong','study','stats','settings','errors','errdetail','newcard','lesson','mcq','focus','plan','bancas','crono']) $(v).hidden = v !== view;
   const root = view === 'home' || view === 'empty';
   $('backBtn').hidden = root;
   $('settingsBtn').hidden = !(root || view === 'deck');
@@ -1076,7 +1077,7 @@ RENDER.home = function(){
   show('home');
   const pk = homeOrder();
   if (A.pace == null) { A.pace = 0; loadPace().then(() => { if (A.view === 'home') RENDER.home(); }); }
-  let html = todayBoxHtml() + '<div class="legend" style="margin-top:14px"><i class="n">novos</i><i class="l">aprendendo</i><i class="r">revisar</i></div><ul class="decks">';
+  let html = todayBoxHtml() + cronoHomeHtml() + '<div class="legend" style="margin-top:14px"><i class="n">novos</i><i class="l">aprendendo</i><i class="r">revisar</i></div><ul class="decks">';
   for (const p of pk) {
     const k = countsFor(pkgCards(p.id), p.id);
     const pend = p.pending ? ', ' + p.pending + ' para levar ao Anki' : '';
@@ -1534,6 +1535,315 @@ $('bkRestoreGo').addEventListener('click', applyBackup);
 $('bkRestoreCancel').addEventListener('click', () => { BK.pending = null; $('bkRestoreBox').hidden = true; });
 $('bkBtnHome').addEventListener('click', makeBackup);
 
+
+// ---------- cronograma (MEDCURSO / MEDPlanner) ----------
+// Cada tema tem: aula, apostila, questões pré e pós, e 5 revisões (1 semana, 1 mês, 2, 4 e 6 meses),
+// cada uma com um número de questões que vai diminuindo. As semanas contam a partir da data de início.
+// Tudo fica guardado neste aparelho (e vai junto no backup).
+const CR_OFF = [7, 30, 60, 120, 180];
+const CR_REV = ['1 semana', '1 mês', '2 meses', '4 meses', '6 meses'];
+const CR_STEPS = [['aula', 'Aula'], ['apost', 'Apostila'], ['pre', 'Questões pré-aula'], ['pos', 'Dever de questões']];
+const CR_AREAS = { 'CLÍNICA': '#FF9500', 'CIRURGIA': '#34C759', 'GO': '#007AFF', 'PEDIATRIA': '#FF2D92', 'PREVENTIVA': '#AF52DE' };
+const CR_DEFQ = [15, 10, 10, 5, 5];
+const CR_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>';
+let CR = null;
+const CRV = { tab: 'hoje', open: new Set() };
+const saveCrono = () => Store.kvSet('crono', CR).catch(() => {});
+const crDay = iso => { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+const crIso = t => new Date(t).toISOString().slice(0, 10);
+const crAdd = (iso, n) => crIso(crDay(iso) + n * DAY);
+const crToday = () => { const d = new Date(Date.now() - ROLLOVER_H * 3600e3); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const crFmt = (iso, opt) => new Date(crDay(iso) + 12 * 3600e3).toLocaleDateString('pt-BR', Object.assign({ day: 'numeric', month: 'numeric', timeZone: 'UTC' }, opt || {}));
+function crMonday(iso){ const t = crDay(iso), wd = (new Date(t).getUTCDay() + 6) % 7; return crIso(t - wd * DAY); }
+const crWeekStart = wk => crAdd(CR.start, (wk - 1) * 7);
+const crWeekNow = () => Math.floor((crDay(crToday()) - crDay(CR.start)) / (7 * DAY)) + 1;
+const crArea = t => (t.area || '').split(',')[0].trim().toUpperCase();
+const crColor = t => CR_AREAS[crArea(t)] || '#8E8E93';
+const crPct = r => r && r.n ? r.ok / r.n : null;
+const crBucket = p => p == null ? '' : p >= 0.8 ? 'ok' : p > 0.6 ? 'mid' : 'bad';
+const crBucketTxt = p => p == null ? '' : Math.round(p * 100) + '%';
+// data em que o tema "fechou": questões pós, ou a aula se não houver questões pós
+const crBase = t => t.steps.pos || t.steps.aula || null;
+function crRevDue(t, i){
+  const base = crBase(t); if (!base) return null;
+  let due = crAdd(base, CR_OFF[i]);
+  // revisão feita atrasada empurra as seguintes: a distância entre elas é mantida
+  if (i > 0) { const prev = t.rev[i - 1]; if (!prev) return null; const gap = crAdd(prev.d, CR_OFF[i] - CR_OFF[i - 1]); if (gap > due) due = gap; }
+  return due;
+}
+const crNextRev = t => { for (let i = 0; i < 5; i++) if (!t.rev[i]) return i; return -1; };
+const crLast = t => { let r = null; for (const x of [t.steps.posR].concat(t.rev)) if (x && x.n) r = x; return r; };
+function crStatus(t){
+  if (!t.steps.aula) { const wkNow = crWeekNow(); return t.wk < wkNow ? 'late' : t.wk === wkNow ? 'week' : 'future'; }
+  if (!t.steps.pos) return 'dever';
+  const i = crNextRev(t); if (i < 0) return 'done';
+  const due = crRevDue(t, i); return due && due <= crToday() ? 'rev' : 'wait';
+}
+// revisões que vencem até hoje, as de pior desempenho primeiro
+function crDueList(){
+  const out = [], today = crToday();
+  for (const t of CR.temas) { const i = crNextRev(t); if (!t.steps.aula || !t.steps.pos || i < 0) continue; const due = crRevDue(t, i); if (due && due <= today) out.push({ t, i, due, p: crPct(crLast(t)) }); }
+  return out.sort((a, b) => (a.p == null ? 0.7 : a.p) - (b.p == null ? 0.7 : b.p) || (a.due < b.due ? -1 : 1));
+}
+const crQ = (t, i) => (t.q && t.q[i]) || CR_DEFQ[i];
+// dever: as questões do tema, feitas no dia seguinte à aula (cada tema tem a sua quantidade)
+const crDever = t => t.dever || CR.deverDef || 30;
+const crDeverDue = t => t.steps.aula && !t.steps.pos ? crAdd(t.steps.aula, 1) : null;
+function crTodayPlan(){
+  const wk = crWeekNow(), aulas = CR.temas.filter(t => !t.steps.aula && t.wk <= wk).sort((a, b) => a.wk - b.wk);
+  const due = crDueList(), cap = CR.maxRev || 4, revs = due.slice(0, cap);
+  const today = crToday(), deveres = CR.temas.filter(t => { const d = crDeverDue(t); return d && d <= today; }).sort((a, b) => a.steps.aula < b.steps.aula ? -1 : 1);
+  const nq = revs.reduce((s, x) => s + crQ(x.t, x.i), 0) + deveres.reduce((s, t) => s + crDever(t), 0);
+  const thisWeek = aulas.filter(t => t.wk === wk), late = aulas.filter(t => t.wk < wk);
+  // aulas da semana divididas pelos dias que faltam (seg a sáb), para não acumular no fim de semana
+  const wd = (new Date(crDay(crToday())).getUTCDay() + 6) % 7, daysLeft = Math.max(1, 6 - wd);
+  const aulaToday = Math.min(thisWeek.length + late.length, Math.ceil((thisWeek.length + late.length) / daysLeft));
+  const mins = aulaToday * (CR.aulaMin || 90) + nq * (CR.qMin || 2);
+  return { wk, thisWeek, late, aulaToday, deveres, revs, rest: due.length - revs.length, nq, mins };
+}
+// ---------- importar CSV (exportado do Notion, ou o arquivo que o Claude gerou) ----------
+function parseCsv(text){
+  const rows = []; let row = [], cell = '', q = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim()));
+}
+function crParseDate(s){
+  s = (s || '').trim(); if (!s) return null;
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s); if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+  const t = Date.parse(s.replace(/\s+\d{1,2}:\d{2}.*$/, '')); return isFinite(t) ? crIso(t - new Date(t).getTimezoneOffset() * 60000) : null;
+}
+function crFromCsv(text){
+  const rows = parseCsv(text); if (rows.length < 2) throw new Error('O arquivo está vazio.');
+  const H = rows[0].map(h => norm(h).replace(/[^a-z0-9 ]/g, '').trim());
+  const col = (...names) => { for (const n of names) { const i = H.findIndex(h => h === n || h.startsWith(n)); if (i >= 0) return i; } return -1; };
+  const cW = col('semana'), cT = col('aula principal', 'tema', 'aula'), cA = col('area'), cB = col('aulas bonus', 'bonus'), cQ = col('n de questoes', 'no de questoes', 'questoes'), cP = col('desempenho'), cDv = col('dever', 'questoes do dever');
+  const cD = col('data'), cAu = H.findIndex(h => h === 'aula'), cAp = col('apostilas', 'apostila'), cPre = col('qts pre'), cPos = col('qts pos');
+  const cR = ['1 semana', '1 mes', '2 meses', '4 meses', '6 meses'].map(n => H.indexOf(n));
+  if (cW < 0 || cT < 0) throw new Error('Não achei as colunas SEMANA e AULA PRINCIPAL. Exporte a tabela do MEDPlanner em CSV.');
+  const yes = v => /^(yes|sim|true|__yes__|x|1)$/i.test((v || '').trim());
+  const temas = []; let progress = 0;
+  for (const r of rows.slice(1)) {
+    const wk = parseInt(((r[cW] || '').match(/\d+/) || [])[0], 10), title = (r[cT] || '').replace(/\s+/g, ' ').trim();
+    if (!wk || !title) continue;
+    const bonus = cB < 0 ? [] : (r[cB] || '').split(/\s*\|\s*|\n+/).map(x => x.replace(/🌟/g, '').trim()).filter(x => x && x !== '-');
+    const qs = cQ < 0 ? null : ((r[cQ] || '').match(/\d+/g) || []).map(Number);
+    const t = { id: 't' + hashStr(wk + '|' + title).toString(36), wk, area: cA < 0 ? '' : (r[cA] || '').trim(), title, bonus, q: qs && qs.length >= 5 ? qs.slice(0, 5) : null, prev: cP < 0 ? '' : (r[cP] || '').replace(/Não classificada/i, '').trim(), steps: {}, rev: [] };
+    if (cDv >= 0) { const v = parseInt((r[cDv] || '').match(/\d+/), 10); if (v >= 0) t.dever = v; }
+    const d = cD < 0 ? null : crParseDate(r[cD]);
+    if (d && cAu >= 0 && yes(r[cAu])) {
+      t.steps.aula = d; progress++;
+      if (cAp >= 0 && yes(r[cAp])) t.steps.apost = d;
+      if (cPre >= 0 && yes(r[cPre])) t.steps.pre = d;
+      if (cPos >= 0 && yes(r[cPos])) t.steps.pos = d;
+      for (let i = 0; i < 5; i++) { if (cR[i] < 0 || !yes(r[cR[i]])) break; t.rev[i] = { d: crRevDue(t, i) || d }; }
+    }
+    temas.push(t);
+  }
+  if (!temas.length) throw new Error('Nenhum tema encontrado no arquivo.');
+  temas.sort((a, b) => a.wk - b.wk || crArea(a).localeCompare(crArea(b)) || a.title.localeCompare(b.title, 'pt-BR'));
+  return { temas, progress };
+}
+async function importCrono(file){
+  let res;
+  try { res = crFromCsv(await file.text()); } catch(e) { toast(e.message || 'Não consegui ler o arquivo.'); return; }
+  if (CR && CR.temas.length) {
+    const done = CR.temas.filter(t => t.steps.aula).length;
+    const ok = await confirmDelete({ title: 'Trocar o cronograma?', message: 'O cronograma atual tem ' + plural(CR.temas.length, 'tema', 'temas') + (done ? ', ' + plural(done, 'já estudado', 'já estudados') : '') + '. Ele será trocado pelos ' + res.temas.length + ' temas deste arquivo, e as marcações atuais se perdem.', confirm: 'Trocar', backupTip: !!done });
+    if (!ok) return;
+  }
+  const start = CR && CR.start ? CR.start : crMonday(crToday());
+  CR = Object.assign({ start, maxRev: 4, aulaMin: 90, qMin: 2, deverDef: 30 }, CR && { maxRev: CR.maxRev, aulaMin: CR.aulaMin, qMin: CR.qMin, deverDef: CR.deverDef }, { temas: res.temas, importedAt: Date.now(), source: file.name });
+  await saveCrono();
+  toast(plural(res.temas.length, 'tema importado', 'temas importados') + (res.progress ? ', com ' + plural(res.progress, 'já estudado', 'já estudados') : '') + '.');
+  CRV.tab = res.progress ? 'hoje' : 'semanas';
+  if (A.view === 'crono') RENDER.crono({}); else go('crono');
+}
+// ---------- telas ----------
+function crChip(t){ return '<span class="crchip" style="--c:' + crColor(t) + '">' + esc(crArea(t) || 'TEMA') + '</span>'; }
+function crRow(t, extra){
+  const st = crStatus(t), last = crLast(t), p = crPct(last);
+  const right = st === 'dever' && !extra ? '<span class="crtag prev">dever</span>' : st === 'done' ? '<span class="crtag ok">ciclo completo</span>' : p != null ? '<span class="crtag ' + crBucket(p) + '">' + crBucketTxt(p) + '</span>' : t.prev ? '<span class="crtag prev">2026: ' + esc(t.prev.replace(/\s/g, '')) + '</span>' : '';
+  return '<li><button class="crrow" data-cr="' + t.id + '"><span class="crmain">' + crChip(t) + '<b>' + esc(t.title) + '</b>' + (extra ? '<small>' + extra + '</small>' : '') + '</span>' + right + '</button></li>';
+}
+function crEmpty(){
+  return '<div class="paper" style="margin-top:14px"><div class="head"><span>Cronograma</span></div><div class="body">' +
+    '<p style="margin:0 0 10px">Coloque aqui os temas do MEDCURSO (ou de qualquer cronograma) e o app organiza as aulas da semana e as revisões de 1 semana, 1 mês, 2, 4 e 6 meses, com quantas questões fazer em cada uma.</p>' +
+    '<p class="note" style="margin:0 0 14px">Use o arquivo .csv que o Claude preparou, ou exporte do Notion: na tabela do MEDPlanner, ⋯ › Exportar › Markdown e CSV.</p>' +
+    '<button class="primary" id="crImport">Importar cronograma (.csv)</button></div></div>';
+}
+function crHoje(){
+  const P = crTodayPlan(), wkMax = Math.max(...CR.temas.map(t => t.wk));
+  let h = '';
+  if (P.wk < 1) h += '<p class="note" style="margin-top:14px">O cronograma começa em ' + crFmt(CR.start, { weekday: 'long', day: 'numeric', month: 'long' }) + '. Dá para mudar a data em Semanas › Ajustes.</p>';
+  const label = P.wk >= 1 && P.wk <= wkMax ? 'Semana ' + P.wk + ' de ' + wkMax : P.wk > wkMax ? 'Cronograma terminado' : 'Antes do início';
+  h += '<div class="todaybox" style="margin-top:14px"><div class="tbtop"><span class="tblbl">Hoje</span><b>' + label + '</b></div>' +
+    '<div class="tbparts">' + [P.aulaToday ? '<i class="r">' + plural(P.aulaToday, 'aula', 'aulas') + '</i>' : '', P.deveres.length ? '<i class="n">' + plural(P.deveres.length, 'dever', 'deveres') + '</i>' : '', P.revs.length ? '<i class="l">' + plural(P.revs.length, 'revisão', 'revisões') + '</i>' : '', P.nq ? '<i style="color:var(--ink)">' + P.nq + ' questões</i>' : ''].filter(Boolean).join('<span>·</span>') + (P.mins ? '<span>·</span><i style="color:var(--ink)">uns ' + (P.mins >= 90 ? (Math.round(P.mins / 6) / 10).toFixed(1).replace('.', ',').replace(',0', '') + ' h' : P.mins + ' min') + '</i>' : '') + '</div>' +
+    (!P.aulaToday && !P.revs.length && !P.deveres.length ? '<p class="note" style="margin:0">Nada do cronograma para hoje. ✓</p>' : '') + '</div>';
+  if (P.late.length) h += '<p class="sectionlabel">Aulas atrasadas</p><ul class="crlist">' + P.late.map(t => crRow(t, 'Semana ' + t.wk)).join('') + '</ul>' +
+    (P.late.length >= 3 ? '<p class="note">Atrasou bastante? Em Semanas › Ajustes, "Recomeçar desta semana" empurra o cronograma para a frente sem perder o que você já fez.</p>' : '');
+  if (P.thisWeek.length) h += '<p class="sectionlabel">Aulas desta semana' + (P.wk >= 1 ? ' (' + crFmt(crWeekStart(P.wk)) + ' a ' + crFmt(crAdd(crWeekStart(P.wk), 6)) + ')' : '') + '</p><ul class="crlist">' + P.thisWeek.map(t => crRow(t, t.bonus.length ? plural(t.bonus.length, 'aula bônus', 'aulas bônus') : '')).join('') + '</ul>';
+  if (P.deveres.length) h += '<p class="sectionlabel">Dever de questões</p><ul class="crlist">' + P.deveres.map(t => crRow(t, crDever(t) + ' questões · aula em ' + crFmt(t.steps.aula))).join('') + '</ul>';
+  if (P.revs.length) h += '<p class="sectionlabel">Revisões de hoje</p><ul class="crlist">' + P.revs.map(x => crRow(x.t, 'Revisão de ' + CR_REV[x.i] + ' · ' + crQ(x.t, x.i) + ' questões' + (x.due < crToday() ? ' · desde ' + crFmt(x.due) : ''))).join('') + '</ul>' +
+    (P.rest ? '<p class="note">Mais ' + plural(P.rest, 'revisão espera', 'revisões esperam') + ' na fila. O app mostra até ' + (CR.maxRev || 4) + ' por dia, as de pior desempenho primeiro, para não acumular tudo num dia só.</p>' : '');
+  const soon = []; const today = crToday(), lim = crAdd(today, 7);
+  for (const t of CR.temas) { const dv = crDeverDue(t); if (dv && dv > today) soon.push({ t, i: -1, due: dv }); const i = crNextRev(t); if (!t.steps.aula || !t.steps.pos || i < 0) continue; const due = crRevDue(t, i); if (due > today && due <= lim) soon.push({ t, i, due }); }
+  soon.sort((a, b) => a.due < b.due ? -1 : 1);
+  if (soon.length) h += '<p class="sectionlabel">Próximos 7 dias</p><ul class="crlist">' + soon.slice(0, 8).map(x => crRow(x.t, (x.i < 0 ? 'Dever (' + crDever(x.t) + ' questões)' : 'Revisão de ' + CR_REV[x.i]) + ' em ' + crFmt(x.due, { weekday: 'short', day: 'numeric', month: 'numeric' }).replace('.', ''))).join('') + '</ul>';
+  return h;
+}
+function crSemanas(){
+  const wkNow = crWeekNow(), weeks = new Map();
+  for (const t of CR.temas) { if (!weeks.has(t.wk)) weeks.set(t.wk, []); weeks.get(t.wk).push(t); }
+  let h = '';
+  for (const [wk, ts] of [...weeks.entries()].sort((a, b) => a[0] - b[0])) {
+    const done = ts.filter(t => t.steps.aula).length, cur = wk === wkNow, open = CRV.open.has(wk) || cur;
+    h += '<div class="crweek' + (cur ? ' cur' : '') + '"><button class="crwhead" data-wk="' + wk + '" aria-expanded="' + open + '"><b>Semana ' + wk + '</b><span>' + crFmt(crWeekStart(wk)) + ' a ' + crFmt(crAdd(crWeekStart(wk), 6)) + '</span><span class="crwcount' + (done === ts.length ? ' ok' : '') + '">' + done + '/' + ts.length + '</span></button>' +
+      (open ? '<ul class="crlist">' + ts.map(t => crRow(t, '')).join('') + '</ul>' : '') + '</div>';
+  }
+  h += '<div class="paper" style="margin-top:20px"><div class="head"><span>Ajustes do cronograma</span></div><div class="body pl2">' +
+    '<label>Semana 1 começa em<input class="inp" id="crStart" type="date" value="' + CR.start + '"></label>' +
+    '<label>Revisões por dia, no máximo<select class="inp" id="crMax">' + [2, 3, 4, 5, 6, 8, 99].map(n => '<option value="' + n + '"' + ((CR.maxRev || 4) === n ? ' selected' : '') + '>' + (n === 99 ? 'Sem limite' : n) + '</option>').join('') + '</select></label>' +
+    '<label>Questões do dever, padrão por tema<input class="inp" id="crDevDef" type="number" min="0" max="500" step="5" value="' + (CR.deverDef || 30) + '"></label>' +
+    '<label>Tempo de uma aula (min)<input class="inp" id="crAula" type="number" min="10" max="600" step="5" value="' + (CR.aulaMin || 90) + '"></label>' +
+    '<label>Tempo por questão (min)<input class="inp" id="crQmin" type="number" min="0.5" max="10" step="0.5" value="' + (CR.qMin || 2) + '"></label>' +
+    '<button class="secondary" id="crRestart">Recomeçar desta semana</button>' +
+    '<p class="note" style="margin:-4px 0 6px">Empurra as aulas que faltam para começarem nesta semana. O que você já fez e as revisões continuam iguais.</p>' +
+    '<button class="secondary" id="crImport">Importar outro cronograma (.csv)</button>' +
+    '<button class="textbtn" id="crDelete" style="justify-self:center;color:var(--again)">Apagar cronograma</button>' +
+    '</div></div>';
+  return h;
+}
+function crDesemp(){
+  const by = new Map();
+  for (const t of CR.temas) { const a = crArea(t) || 'OUTROS'; const g = by.get(a) || { n: 0, done: 0, ok: 0, q: 0, revs: 0, revDue: 0 }; g.n++; if (t.steps.aula) g.done++;
+    for (const r of [t.steps.posR].concat(t.rev)) if (r && r.n) { g.ok += r.ok; g.q += r.n; }
+    g.revs += t.rev.filter(Boolean).length; by.set(a, g); }
+  let h = '<div class="paper" style="margin-top:14px"><div class="head"><span>Por grande área</span></div><div class="body"><table class="perf"><thead><tr><th>Área</th><th>Temas</th><th>Acerto</th><th>Revisões</th></tr></thead><tbody>' +
+    [...by.entries()].sort((a, b) => b[1].n - a[1].n).map(([a, g]) => '<tr><td><span class="crdot" style="background:' + (CR_AREAS[a] || '#8E8E93') + '"></span>' + esc(a) + '</td><td>' + g.done + '/' + g.n + '</td><td>' + (g.q ? '<span class="crtag ' + crBucket(g.ok / g.q) + '">' + Math.round(g.ok / g.q * 100) + '%</span>' : '–') + '</td><td>' + g.revs + '</td></tr>').join('') +
+    '</tbody></table><p class="note" style="margin:8px 0 0">Acerto soma as questões pós e as revisões em que você anotou quantas acertou.</p></div></div>';
+  const weak = CR.temas.filter(t => { const p = crPct(crLast(t)); return p != null && p <= 0.6; });
+  const prevWeak = CR.temas.filter(t => crPct(crLast(t)) == null && /≤|<=/.test(t.prev || ''));
+  if (weak.length) h += '<p class="sectionlabel">Preciso rever (≤ 60%)</p><ul class="crlist">' + weak.map(t => crRow(t, '')).join('') + '</ul>';
+  if (prevWeak.length) h += '<p class="sectionlabel">Foram fracos em 2026</p><ul class="crlist">' + prevWeak.map(t => crRow(t, 'Semana ' + t.wk)).join('') + '</ul>';
+  if (!weak.length && !prevWeak.length) h += '<p class="note" style="margin-top:14px">Quando você anotar quantas questões acertou, os temas com 60% ou menos aparecem aqui.</p>';
+  return h;
+}
+RENDER.crono = function(){
+  show('crono', 'Cronograma', true);
+  for (const i of document.querySelectorAll('input[name=crTab]')) i.checked = i.value === CRV.tab;
+  $('crTabs').hidden = !CR || !CR.temas.length;
+  const b = $('crBody');
+  b.innerHTML = !CR || !CR.temas.length ? crEmpty() : CRV.tab === 'semanas' ? crSemanas() : CRV.tab === 'desemp' ? crDesemp() : crHoje();
+  const imp = $('crImport'); if (imp) overlayPicker(imp, '.csv,text/csv', 'Importar cronograma (.csv)', importCrono);
+};
+for (const i of document.querySelectorAll('input[name=crTab]')) i.addEventListener('change', () => { CRV.tab = i.value; RENDER.crono({}); });
+$('crBody').addEventListener('click', async e => {
+  const r = e.target.closest('[data-cr]'); if (r) { openTema(r.dataset.cr); return; }
+  const w = e.target.closest('[data-wk]'); if (w) { const k = Number(w.dataset.wk); CRV.open.has(k) ? CRV.open.delete(k) : CRV.open.add(k); RENDER.crono({}); return; }
+  if (e.target.closest('#crRestart')) {
+    const first = CR.temas.filter(t => !t.steps.aula).reduce((m, t) => Math.min(m, t.wk), Infinity);
+    if (!isFinite(first)) { toast('Todas as aulas já estão feitas.'); return; }
+    const newStart = crAdd(crMonday(crToday()), -(first - 1) * 7);
+    if (newStart === CR.start) { toast('O cronograma já está alinhado com esta semana.'); return; }
+    // quem já fez a aula mantém as datas reais; só as semanas mudam de lugar
+    CR.start = newStart; await saveCrono(); toast('A semana ' + first + ' agora é esta semana.'); RENDER.crono({}); return;
+  }
+  if (e.target.closest('#crDelete')) {
+    const ok = await confirmDelete({ title: 'Apagar o cronograma?', message: 'Some a lista de temas e tudo o que você marcou nela. Seus cards não mudam.', backupTip: true });
+    if (!ok) return; CR = null; await Store.kvSet('crono', null); RENDER.crono({});
+  }
+});
+$('crBody').addEventListener('change', async e => {
+  const id = e.target.id;
+  if (id === 'crStart' && e.target.value) CR.start = crMonday(e.target.value);
+  else if (id === 'crMax') CR.maxRev = Number(e.target.value);
+  else if (id === 'crDevDef') { CR.deverDef = Math.max(0, parseInt(e.target.value, 10) || 30); }
+  else if (id === 'crAula') CR.aulaMin = Math.max(10, Number(e.target.value) || 90);
+  else if (id === 'crQmin') CR.qMin = Math.max(0.5, Number(e.target.value) || 2);
+  else return;
+  await saveCrono(); if (id === 'crStart') { RENDER.crono({}); toast('Semana 1 começa em ' + crFmt(CR.start) + '.'); }
+});
+// ---------- um tema ----------
+function openTema(id){
+  const t = CR.temas.find(x => x.id === id); if (!t) return;
+  const today = crToday();
+  const stepHtml = CR_STEPS.map(([k, lb]) => {
+    const d = t.steps[k], res = k === 'pos' && t.steps.posR && t.steps.posR.n ? ' · ' + t.steps.posR.ok + '/' + t.steps.posR.n + ' (' + Math.round(t.steps.posR.ok / t.steps.posR.n * 100) + '%)' : '';
+    const sub = d ? crFmt(d) + res : k === 'pos' ? crDever(t) + ' questões · ' + (t.steps.aula ? 'no dia seguinte à aula (' + crFmt(crAdd(t.steps.aula, 1)) + ')' : 'no dia seguinte à aula') : '';
+    return '<li><button class="crstep' + (d ? ' on' : '') + '" data-step="' + k + '" aria-pressed="' + !!d + '"><span class="crbox" aria-hidden="true">' + (d ? '✓' : '') + '</span><b>' + lb + '</b><small>' + sub + '</small></button></li>';
+  }).join('');
+  const nxt = crNextRev(t);
+  const revHtml = CR_REV.map((lb, i) => {
+    const r = t.rev[i], due = r ? null : crRevDue(t, i), late = due && due < today;
+    const sub = r ? 'Feita em ' + crFmt(r.d) + (r.n ? ' · ' + r.ok + '/' + r.n + ' (' + Math.round(r.ok / r.n * 100) + '%)' : '') : !t.steps.pos ? 'Depois do dever' : i > nxt ? 'Depois da anterior' : (late ? 'Venceu em ' : due === today ? 'Vence hoje, ' : 'Vence em ') + crFmt(due);
+    return '<li><button class="crstep' + (r ? ' on' : '') + (late ? ' late' : '') + '" data-rev="' + i + '"' + (!r && (i !== nxt || !t.steps.pos) ? ' disabled' : '') + '><span class="crbox" aria-hidden="true">' + (r ? '✓' : '') + '</span><b>Revisão ' + lb + '</b><small>' + crQ(t, i) + ' questões · ' + sub + '</small></button></li>';
+  }).join('');
+  $('fsHead').textContent = 'Semana ' + t.wk + ' · ' + (crArea(t) || 'Tema');
+  $('fsBody').innerHTML = '<p class="crtitle">' + esc(t.title) + '</p>' +
+    (t.bonus.length ? '<details class="crbonus"><summary>' + plural(t.bonus.length, 'aula bônus', 'aulas bônus') + '</summary><ul>' + t.bonus.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul></details>' : '') +
+    (t.prev ? '<p class="note" style="margin:6px 0 0">Desempenho em 2026: ' + esc(t.prev) + '</p>' : '') +
+    '<p class="sectionlabel">Estudo</p><ul class="crsteps">' + stepHtml + '</ul>' +
+    '<label class="crdv">Questões do dever deste tema<input class="inp" id="crDv" type="number" min="0" max="500" step="5" inputmode="numeric" value="' + crDever(t) + '"></label>' +
+    '<p class="sectionlabel">Revisões</p><ul class="crsteps">' + revHtml + '</ul>' +
+    '<div id="crAsk" hidden></div>' +
+    '<div class="stack" style="margin-top:14px"><button class="secondary" id="crCards">Buscar cards deste tema</button><button class="textbtn" id="crClose" style="justify-self:center">Fechar</button></div>';
+  $('fsheet').hidden = false;
+  const redraw = () => { openTema(id); if (A.view === 'crono') RENDER.crono({}); };
+  $('crClose').addEventListener('click', closeFolderSheet);
+  $('crDv').addEventListener('change', async () => { const v = parseInt($('crDv').value, 10); if (v >= 0) { t.dever = v; await saveCrono(); if (A.view === 'crono') RENDER.crono({}); } });
+  $('crCards').addEventListener('click', () => {
+    const q = t.title.split(/[;:(,/+–-]/)[0].replace(/\b(I|II|III|IV|Parte)\b/g, '').trim();
+    closeFolderSheet(); go('browse', { pkg: '', all: true, fresh: true, q });
+  });
+  // pergunta "quantas acertou?" (opcional) antes de marcar questões pós ou uma revisão
+  const ask = (total, done) => {
+    const box = $('crAsk'); box.hidden = false;
+    box.innerHTML = '<div class="crask"><p style="margin:0 0 8px"><b>Quantas você acertou?</b> <span class="note">(opcional)</span></p><div class="crnums"><input class="inp" id="crOk" type="number" min="0" inputmode="numeric" placeholder="acertos"><span>de</span><input class="inp" id="crN" type="number" min="1" inputmode="numeric" value="' + total + '"></div>' +
+      '<div class="crbtns"><button class="primary" id="crSave">Salvar</button><button class="secondary" id="crSkip">Só marcar como feita</button></div></div>';
+    box.scrollIntoView({ block: 'nearest' }); $('crOk').focus();
+    $('crSave').addEventListener('click', () => { const ok = parseInt($('crOk').value, 10), n = parseInt($('crN').value, 10); if (!(n > 0) || !(ok >= 0) || ok > n) { toast('Confira os números.'); return; } done({ ok, n }); });
+    $('crSkip').addEventListener('click', () => done(null));
+  };
+  $('fsBody').querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', async () => {
+    const k = b.dataset.step;
+    if (t.steps[k]) {
+      if (k === 'aula' && t.rev.some(Boolean)) { toast('Desmarque as revisões antes de desmarcar a aula.'); return; }
+      delete t.steps[k]; if (k === 'pos') delete t.steps.posR; await saveCrono(); redraw(); return;
+    }
+    const fin = async res => { t.steps[k] = today; if (k !== 'aula' && !t.steps.aula) t.steps.aula = today; if (k === 'pos' && res) t.steps.posR = res; await saveCrono(); redraw();
+      if (k === 'aula' && !t.steps.pos) toast('Dever de ' + crDever(t) + ' questões amanhã (' + crFmt(crAdd(today, 1)) + ').');
+      else if (k === 'pos') toast('A revisão de 1 semana vence em ' + crFmt(crAdd(crBase(t), 7)) + '.'); };
+    if (k === 'pos') ask(crDever(t), fin); else fin(null);
+  }));
+  $('fsBody').querySelectorAll('[data-rev]').forEach(b => b.addEventListener('click', async () => {
+    const i = Number(b.dataset.rev);
+    if (t.rev[i]) { if (t.rev[i + 1]) { toast('Desmarque primeiro a revisão seguinte.'); return; } t.rev.length = i; await saveCrono(); redraw(); return; }
+    ask(crQ(t, i), async res => { t.rev[i] = Object.assign({ d: today }, res || {}); await saveCrono(); redraw(); const nx = crNextRev(t); toast(nx < 0 ? 'Ciclo de revisões completo. 🎉' : 'Próxima revisão (' + CR_REV[nx] + ') em ' + crFmt(crRevDue(t, nx)) + '.'); });
+  }));
+}
+$('cronoBtnHome').addEventListener('click', () => go('crono'));
+
+// linha do cronograma no quadro Hoje da tela inicial
+function cronoHomeHtml(){
+  if (!CR || !CR.temas || !CR.temas.length) return '';
+  const P = crTodayPlan(), parts = [];
+  if (P.aulaToday) parts.push(plural(P.aulaToday, 'aula', 'aulas'));
+  if (P.deveres.length) parts.push(plural(P.deveres.length, 'dever', 'deveres'));
+  if (P.revs.length) parts.push(plural(P.revs.length, 'revisão', 'revisões'));
+  const sub = parts.length ? parts.join(' · ') + (P.nq ? ' · ' + P.nq + ' questões' : '') : 'Nada do cronograma para hoje ✓';
+  return '<ul class="decks acts" style="margin-top:10px"><li><button class="deckrow act" id="cronoToday"><span class="ic" style="background:#5856D6">' + CR_ICON + '</span><span class="nm"><b>Cronograma' + (P.wk >= 1 ? ' · semana ' + P.wk : '') + '</b><span>' + sub + '</span></span><span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button></li></ul>';
+}
+$('homeList').addEventListener('click', e => { if (e.target.closest('#cronoToday')) { e.stopPropagation(); CRV.tab = 'hoje'; go('crono'); } }, true);
 
 // ---------- plano de estudo: carga de revisões e novos por dia ----------
 const PLAN = { exam: '', minutes: 30, maxRev: 0 };
@@ -2329,6 +2639,7 @@ RENDER.browse = async function(params){
   BR.ids = params.all ? homeOrder().map(x => x.id) : [p.id];
   show('browse', params.all ? 'Buscar em todos os decks' : 'Cards de ' + p.name, true);
   if (params.fresh && !params.back) { $('q').value = ''; for (const id of ['chipPending','chipMine','chipLeech']) $(id).setAttribute('aria-pressed', String(id === 'chipLeech' && !!params.leech)); }
+  if (params.q && params.fresh && !params.back) $('q').value = params.q;
   $('browseMeta').textContent = 'Carregando…'; $('results').innerHTML = '';
   for (const id of BR.ids) await notesOf(id);
   drawResults();
@@ -3654,13 +3965,13 @@ function overlayPicker(btn, accept, label, onFile){
   inp.addEventListener('change', () => { const f = inp.files[0]; inp.value = ''; if (f) onFile(f); });
   wrap.appendChild(inp);
 }
-const pickDeckOrBackup = f => /^fichario-backup/i.test(f.name) ? readBackup(f) : importFile(f);
+const pickDeckOrBackup = f => /^fichario-backup/i.test(f.name) ? readBackup(f) : /\.csv$/i.test(f.name) ? importCrono(f) : importFile(f);
 overlayPicker($('importBtn'), '', 'Importar deck (.apkg ou .zip)', pickDeckOrBackup);
 overlayPicker($('importBtn2'), '', 'Importar deck (.apkg ou .zip)', pickDeckOrBackup);
 overlayPicker($('reimportBtn'), '', 'Importar de novo', f => importFile(f));
 overlayPicker($('bkRestoreHome'), '', 'Restaurar de um backup', f => readBackup(f));
 overlayPicker($('bkRestoreBtn'), '', 'Restaurar de um backup', f => readBackup(f));
-$('file').addEventListener('change', () => { const f = $('file').files[0]; if (f) (/^fichario-backup/i.test(f.name) ? readBackup(f) : importFile(f)); });
+$('file').addEventListener('change', () => { const f = $('file').files[0]; if (f) pickDeckOrBackup(f); });
 // No computador: arrastar o arquivo para a janela também importa (deck .apkg/.zip ou backup do Fichário).
 let dragDepth = 0;
 const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
@@ -3671,7 +3982,7 @@ window.addEventListener('drop', e => {
   if (!hasFiles(e)) return;
   e.preventDefault(); dragDepth = 0; $('dropHint').hidden = true;
   const f = e.dataTransfer.files[0]; if (!f) return;
-  if (/^fichario-backup/i.test(f.name)) readBackup(f); else importFile(f);
+  pickDeckOrBackup(f);
 });
 async function importFile(file){
   try {
@@ -4503,6 +4814,7 @@ window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').addEventL
   } catch(e) {}
   try { const g = await Store.kvGet('game'); A.game = g && typeof g.xp === 'number' ? { xp: g.xp, days: g.days || {}, goal: g.goal || 0, ch: g.ch || null } : { xp: 0, days: {} }; } catch(e) { A.game = { xp: 0, days: {} }; }
   try { const pl = await Store.kvGet('plan'); if (pl && typeof pl === 'object') Object.assign(PLAN, pl); } catch(e) {}
+  try { const cr = await Store.kvGet('crono'); if (cr && Array.isArray(cr.temas)) CR = cr; } catch(e) {}
   try { const b = await Store.kvGet('backup'); if (b && b.at) BK.at = b.at; } catch(e) {}
   try { const f = await Store.kvGet('focus'); if (f && typeof f === 'object') Object.assign(F, f, { tasks: Array.isArray(f.tasks) ? f.tasks : [] }); } catch(e) {}
   go('home', {}, { reset:true });
