@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.18.1';
+const APP_VERSION = '1.18.2';
 const CHANGES = [
+  ['1.18.2', '18/12/2026', 'Cronograma: a semana pode começar em qualquer dia (ex.: sábado da aula do MEDCURSO)'],
   ['1.18.1', '18/12/2026', 'Janelas compridas (como a ficha do tema) agora rolam no iPhone'],
   ['1.18.0', '18/12/2026', 'Cronograma: temas do MEDCURSO por semana, dever de questões no dia seguinte à aula e revisões de 1 semana a 6 meses, com desempenho por área'],
   ['1.17.0', '10/12/2026', 'Controle de carga no Plano de estudo: simula as respostas por dia com 0, 10, 20, 30 ou 40 novos; aviso de dia pesado na tela inicial'],
@@ -1596,8 +1597,8 @@ function crTodayPlan(){
   const today = crToday(), deveres = CR.temas.filter(t => { const d = crDeverDue(t); return d && d <= today; }).sort((a, b) => a.steps.aula < b.steps.aula ? -1 : 1);
   const nq = revs.reduce((s, x) => s + crQ(x.t, x.i), 0) + deveres.reduce((s, t) => s + crDever(t), 0);
   const thisWeek = aulas.filter(t => t.wk === wk), late = aulas.filter(t => t.wk < wk);
-  // aulas da semana divididas pelos dias que faltam (seg a sáb), para não acumular no fim de semana
-  const wd = (new Date(crDay(crToday())).getUTCDay() + 6) % 7, daysLeft = Math.max(1, 6 - wd);
+  // aulas da semana divididas pelos dias que faltam nela (a semana começa no dia escolhido, ex.: sábado da aula)
+  const dIn = wk >= 1 ? Math.round((crDay(crToday()) - crDay(crWeekStart(wk))) / DAY) : 0, daysLeft = Math.max(1, 7 - dIn);
   const aulaToday = Math.min(thisWeek.length + late.length, Math.ceil((thisWeek.length + late.length) / daysLeft));
   const mins = aulaToday * (CR.aulaMin || 90) + nq * (CR.qMin || 2);
   return { wk, thisWeek, late, aulaToday, deveres, revs, rest: due.length - revs.length, nq, mins };
@@ -1713,6 +1714,7 @@ function crSemanas(){
   }
   h += '<div class="paper" style="margin-top:20px"><div class="head"><span>Ajustes do cronograma</span></div><div class="body pl2">' +
     '<label>Semana 1 começa em<input class="inp" id="crStart" type="date" value="' + CR.start + '"></label>' +
+    '<p class="note" style="margin:-4px 0 6px">Use o dia da aula da semana 1 (ex.: o sábado). Cada semana vai até a véspera do mesmo dia da semana seguinte.</p>' +
     '<label>Revisões por dia, no máximo<select class="inp" id="crMax">' + [2, 3, 4, 5, 6, 8, 99].map(n => '<option value="' + n + '"' + ((CR.maxRev || 4) === n ? ' selected' : '') + '>' + (n === 99 ? 'Sem limite' : n) + '</option>').join('') + '</select></label>' +
     '<label>Questões do dever, padrão por tema<input class="inp" id="crDevDef" type="number" min="0" max="500" step="5" value="' + (CR.deverDef || 30) + '"></label>' +
     '<label>Tempo de uma aula (min)<input class="inp" id="crAula" type="number" min="10" max="600" step="5" value="' + (CR.aulaMin || 90) + '"></label>' +
@@ -1754,7 +1756,7 @@ $('crBody').addEventListener('click', async e => {
   if (e.target.closest('#crRestart')) {
     const first = CR.temas.filter(t => !t.steps.aula).reduce((m, t) => Math.min(m, t.wk), Infinity);
     if (!isFinite(first)) { toast('Todas as aulas já estão feitas.'); return; }
-    const newStart = crAdd(crMonday(crToday()), -(first - 1) * 7);
+    const newStart = crAdd(crAdd(CR.start, (crWeekNow() - 1) * 7), -(first - 1) * 7);
     if (newStart === CR.start) { toast('O cronograma já está alinhado com esta semana.'); return; }
     // quem já fez a aula mantém as datas reais; só as semanas mudam de lugar
     CR.start = newStart; await saveCrono(); toast('A semana ' + first + ' agora é esta semana.'); RENDER.crono({}); return;
@@ -1766,13 +1768,13 @@ $('crBody').addEventListener('click', async e => {
 });
 $('crBody').addEventListener('change', async e => {
   const id = e.target.id;
-  if (id === 'crStart' && e.target.value) CR.start = crMonday(e.target.value);
+  if (id === 'crStart' && e.target.value) CR.start = e.target.value;
   else if (id === 'crMax') CR.maxRev = Number(e.target.value);
   else if (id === 'crDevDef') { CR.deverDef = Math.max(0, parseInt(e.target.value, 10) || 30); }
   else if (id === 'crAula') CR.aulaMin = Math.max(10, Number(e.target.value) || 90);
   else if (id === 'crQmin') CR.qMin = Math.max(0.5, Number(e.target.value) || 2);
   else return;
-  await saveCrono(); if (id === 'crStart') { RENDER.crono({}); toast('Semana 1 começa em ' + crFmt(CR.start) + '.'); }
+  await saveCrono(); if (id === 'crStart') { RENDER.crono({}); toast('Semana 1 começa em ' + crFmt(CR.start, { weekday: 'long', day: 'numeric', month: 'numeric' }) + '. Cada semana vai até a ' + crFmt(crAdd(CR.start, 6), { weekday: 'long' }) + '.'); }
 });
 // ---------- um tema ----------
 function openTema(id){
