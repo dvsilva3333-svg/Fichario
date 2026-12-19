@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="__NOME__">
+<title>__NOME__</title>
+<meta name="description" content="__DESCRICAO__">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css?v=__VDATA__a">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <button class="iconbtn" id="backBtn" aria-label="Voltar" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>
+    </button>
+    <h1 class="brand" id="title">__NOME__</h1>
+    <button class="iconbtn" id="settingsBtn" aria-label="Ajustes">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/> <path d="M4 6l8 0"/> <path d="M16 6l4 0"/> <path d="M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/> <path d="M4 12l2 0"/> <path d="M10 12l10 0"/> <path d="M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/> <path d="M4 18l11 0"/> <path d="M19 18l1 0"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <!-- Tela inicial: lista de registros -->
+  <section class="view wrap" id="home">
+    <p class="aviso" id="bkAviso" hidden></p>
+    <button class="btn primary full" id="addBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5l0 14"/> <path d="M5 12l14 0"/></svg>
+      Adicionar
+    </button>
+    <ul class="lista" id="lista"></ul>
+    <p class="vazio" id="vazio" hidden>Nada por aqui ainda. Toque em Adicionar para começar.</p>
+  </section>
+
+  <!-- Formulário: adicionar ou editar um registro -->
+  <section class="view wrap" id="form" hidden>
+    <form id="formEl" class="grupo" novalidate></form>
+    <button class="btn primary full" id="saveBtn" type="submit" form="formEl">Salvar</button>
+    <button class="btn danger full" id="delBtn" type="button" hidden>Apagar</button>
+  </section>
+
+  <!-- Ajustes: backup, restauração e versão -->
+  <section class="view wrap" id="settings" hidden>
+    <p class="sectionlabel">Cópia de segurança</p>
+    <div class="grupo">
+      <button class="linha" id="bkBtn" type="button"><span>Fazer backup agora</span><span class="sub" id="bkSub"></span></button>
+      <button class="linha" id="restoreBtn" type="button"><span>Restaurar de um backup</span></button>
+      <input type="file" id="restoreFile" accept=".json,application/json" hidden aria-label="Arquivo de backup">
+    </div>
+    <p class="sectionlabel">Aparência</p>
+    <div class="grupo">
+      <label class="linha" for="tema"><span>Tema</span>
+        <select id="tema"><option value="">Automático</option><option value="light">Claro</option><option value="dark">Escuro</option></select>
+      </label>
+    </div>
+    <p class="rodape" id="verNum"></p>
+  </section>
+</main>
+
+<!-- Janela de confirmação -->
+<dialog id="confirm" aria-labelledby="confirmMsg">
+  <p id="confirmMsg"></p>
+  <div class="acoes">
+    <button class="btn" id="confirmNo" type="button">Cancelar</button>
+    <button class="btn danger" id="confirmYes" type="button">Apagar</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="js/app.js?v=__VDATA__a"></script>
+</body>
+</html>
