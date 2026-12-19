@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.18.2';
+const APP_VERSION = '1.18.3';
 const CHANGES = [
+  ['1.18.3', '18/12/2026', 'Cronograma: com 80% ou mais no dever, tema já estudado pula a revisão de 1 semana (tema novo continua com ela)'],
   ['1.18.2', '18/12/2026', 'Cronograma: a semana pode começar em qualquer dia (ex.: sábado da aula do MEDCURSO)'],
   ['1.18.1', '18/12/2026', 'Janelas compridas (como a ficha do tema) agora rolam no iPhone'],
   ['1.18.0', '18/12/2026', 'Cronograma: temas do MEDCURSO por semana, dever de questões no dia seguinte à aula e revisões de 1 semana a 6 meses, com desempenho por área'],
@@ -1590,6 +1591,8 @@ function crDueList(){
 const crQ = (t, i) => (t.q && t.q[i]) || CR_DEFQ[i];
 // dever: as questões do tema, feitas no dia seguinte à aula (cada tema tem a sua quantidade)
 const crDever = t => t.dever || CR.deverDef || 30;
+// tema já estudado antes (veio com desempenho de 2026 ou você marcou): só nele a regra dos 80% pula a revisão de 1 semana
+const crSeen = t => t.seen != null ? !!t.seen : !!t.prev;
 const crDeverDue = t => t.steps.aula && !t.steps.pos ? crAdd(t.steps.aula, 1) : null;
 function crTodayPlan(){
   const wk = crWeekNow(), aulas = CR.temas.filter(t => !t.steps.aula && t.wk <= wk).sort((a, b) => a.wk - b.wk);
@@ -1730,7 +1733,7 @@ function crDesemp(){
   const by = new Map();
   for (const t of CR.temas) { const a = crArea(t) || 'OUTROS'; const g = by.get(a) || { n: 0, done: 0, ok: 0, q: 0, revs: 0, revDue: 0 }; g.n++; if (t.steps.aula) g.done++;
     for (const r of [t.steps.posR].concat(t.rev)) if (r && r.n) { g.ok += r.ok; g.q += r.n; }
-    g.revs += t.rev.filter(Boolean).length; by.set(a, g); }
+    g.revs += t.rev.filter(r => r && !r.skip).length; by.set(a, g); }
   let h = '<div class="paper" style="margin-top:14px"><div class="head"><span>Por grande área</span></div><div class="body"><table class="perf"><thead><tr><th>Área</th><th>Temas</th><th>Acerto</th><th>Revisões</th></tr></thead><tbody>' +
     [...by.entries()].sort((a, b) => b[1].n - a[1].n).map(([a, g]) => '<tr><td><span class="crdot" style="background:' + (CR_AREAS[a] || '#8E8E93') + '"></span>' + esc(a) + '</td><td>' + g.done + '/' + g.n + '</td><td>' + (g.q ? '<span class="crtag ' + crBucket(g.ok / g.q) + '">' + Math.round(g.ok / g.q * 100) + '%</span>' : '–') + '</td><td>' + g.revs + '</td></tr>').join('') +
     '</tbody></table><p class="note" style="margin:8px 0 0">Acerto soma as questões pós e as revisões em que você anotou quantas acertou.</p></div></div>';
@@ -1788,14 +1791,15 @@ function openTema(id){
   const nxt = crNextRev(t);
   const revHtml = CR_REV.map((lb, i) => {
     const r = t.rev[i], due = r ? null : crRevDue(t, i), late = due && due < today;
-    const sub = r ? 'Feita em ' + crFmt(r.d) + (r.n ? ' · ' + r.ok + '/' + r.n + ' (' + Math.round(r.ok / r.n * 100) + '%)' : '') : !t.steps.pos ? 'Depois do dever' : i > nxt ? 'Depois da anterior' : (late ? 'Venceu em ' : due === today ? 'Vence hoje, ' : 'Vence em ') + crFmt(due);
-    return '<li><button class="crstep' + (r ? ' on' : '') + (late ? ' late' : '') + '" data-rev="' + i + '"' + (!r && (i !== nxt || !t.steps.pos) ? ' disabled' : '') + '><span class="crbox" aria-hidden="true">' + (r ? '✓' : '') + '</span><b>Revisão ' + lb + '</b><small>' + crQ(t, i) + ' questões · ' + sub + '</small></button></li>';
+    const sub = r && r.skip ? 'Dispensada: dever com 80% ou mais' : r ? 'Feita em ' + crFmt(r.d) + (r.n ? ' · ' + r.ok + '/' + r.n + ' (' + Math.round(r.ok / r.n * 100) + '%)' : '') : !t.steps.pos ? 'Depois do dever' : i > nxt ? 'Depois da anterior' : (late ? 'Venceu em ' : due === today ? 'Vence hoje, ' : 'Vence em ') + crFmt(due);
+    return '<li><button class="crstep' + (r ? ' on' : '') + (late ? ' late' : '') + '" data-rev="' + i + '"' + (!r && (i !== nxt || !t.steps.pos) ? ' disabled' : '') + '><span class="crbox" aria-hidden="true">' + (r ? (r.skip ? '–' : '✓') : '') + '</span><b>Revisão ' + lb + '</b><small>' + (r && r.skip ? '' : crQ(t, i) + ' questões · ') + sub + '</small></button></li>';
   }).join('');
   const keep = $('fsBody').dataset.cr === id && !$('fsheet').hidden ? $('fsBody').scrollTop : 0;
   $('fsHead').textContent = 'Semana ' + t.wk + ' · ' + (crArea(t) || 'Tema');
   $('fsBody').innerHTML = '<p class="crtitle">' + esc(t.title) + '</p>' +
     (t.bonus.length ? '<details class="crbonus"><summary>' + plural(t.bonus.length, 'aula bônus', 'aulas bônus') + '</summary><ul>' + t.bonus.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul></details>' : '') +
     (t.prev ? '<p class="note" style="margin:6px 0 0">Desempenho em 2026: ' + esc(t.prev) + '</p>' : '') +
+    '<label class="chk" style="margin:10px 0 0"><input type="checkbox" id="crSeen"' + (crSeen(t) ? ' checked' : '') + '><span>Já estudei este tema antes<small class="note" style="display:block">Com 80% ou mais no dever, pula a revisão de 1 semana. Em tema novo ela continua, para confirmar.</small></span></label>' +
     '<p class="sectionlabel">Estudo</p><ul class="crsteps">' + stepHtml + '</ul>' +
     '<label class="crdv">Questões do dever deste tema<input class="inp" id="crDv" type="number" min="0" max="500" step="5" inputmode="numeric" value="' + crDever(t) + '"></label>' +
     '<p class="sectionlabel">Revisões</p><ul class="crsteps">' + revHtml + '</ul>' +
@@ -1804,6 +1808,7 @@ function openTema(id){
   $('fsheet').hidden = false; $('fsBody').dataset.cr = id; $('fsBody').scrollTop = keep;
   const redraw = () => { openTema(id); if (A.view === 'crono') RENDER.crono({}); };
   $('crClose').addEventListener('click', closeFolderSheet);
+  $('crSeen').addEventListener('change', async () => { t.seen = $('crSeen').checked; await saveCrono(); });
   $('crDv').addEventListener('change', async () => { const v = parseInt($('crDv').value, 10); if (v >= 0) { t.dever = v; await saveCrono(); if (A.view === 'crono') RENDER.crono({}); } });
   $('crCards').addEventListener('click', () => {
     const q = t.title.split(/[;:(,/+–-]/)[0].replace(/\b(I|II|III|IV|Parte)\b/g, '').trim();
@@ -1822,10 +1827,19 @@ function openTema(id){
     const k = b.dataset.step;
     if (t.steps[k]) {
       if (k === 'aula' && t.rev.some(Boolean)) { toast('Desmarque as revisões antes de desmarcar a aula.'); return; }
+      if (k === 'pos' && t.rev[0] && t.rev[0].skip && !t.rev[1]) t.rev.length = 0;
+      if (k === 'pos' && t.rev.some(Boolean)) { toast('Desmarque as revisões antes de desmarcar o dever.'); return; }
       delete t.steps[k]; if (k === 'pos') delete t.steps.posR; await saveCrono(); redraw(); return;
     }
-    const fin = async res => { t.steps[k] = today; if (k !== 'aula' && !t.steps.aula) t.steps.aula = today; if (k === 'pos' && res) t.steps.posR = res; await saveCrono(); redraw();
+    const fin = async res => {
+      t.steps[k] = today; if (k !== 'aula' && !t.steps.aula) t.steps.aula = today;
+      const hi = k === 'pos' && res && res.ok / res.n >= 0.8, skip = hi && crSeen(t) && !t.rev[0];
+      if (k === 'pos' && res) t.steps.posR = res;
+      if (skip) t.rev[0] = { d: today, skip: true };
+      await saveCrono(); redraw();
       if (k === 'aula' && !t.steps.pos) toast('Dever de ' + crDever(t) + ' questões amanhã (' + crFmt(crAdd(today, 1)) + ').');
+      else if (skip) toast('80% ou mais: revisão de 1 semana dispensada. A de 1 mês vence em ' + crFmt(crRevDue(t, 1)) + '.');
+      else if (hi) toast('Tema novo: a revisão de 1 semana continua (' + crFmt(crAdd(crBase(t), 7)) + '), para confirmar.');
       else if (k === 'pos') toast('A revisão de 1 semana vence em ' + crFmt(crAdd(crBase(t), 7)) + '.'); };
     if (k === 'pos') ask(crDever(t), fin); else fin(null);
   }));

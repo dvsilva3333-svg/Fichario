@@ -4,6 +4,7 @@ A versão segue MAIOR.MENOR.CORREÇÃO: MENOR sobe a cada leva de funções nova
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 1.18.3 | 18/12/2026 | Regra dos 80%: tema já estudado pula a revisão de 1 semana; tema novo mantém |
 | 1.18.2 | 18/12/2026 | Cronograma: semana começando em qualquer dia (ex.: sábado da aula) |
 | 1.18.1 | 18/12/2026 | Janelas compridas (ficha do tema e outras) rolam por dentro no iPhone |
 | 1.18.0 | 18/12/2026 | Cronograma (MEDCURSO): semanas, dever de questões no dia seguinte à aula, revisões de 1 semana a 6 meses e desempenho por área |
