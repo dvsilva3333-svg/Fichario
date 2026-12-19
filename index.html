@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/fichario.css?v=20261218f">
+<link rel="stylesheet" href="css/fichario.css?v=20261218g">
 </head>
 <body>
 <header class="top">
@@ -262,7 +262,7 @@
     <div class="xpstrip" id="xpStrip"></div>
     <div class="fcard" id="fcard">
       <div class="head"><span id="cardDeck"></span><span class="cbanca" id="cardBanca" hidden></span><span id="cardState"></span></div>
-      <div id="cardhost" role="button" tabindex="0" aria-label="Cartão. Toque para ver a resposta."></div>
+      <div id="cardhost" role="button" tabindex="0" aria-describedby="cardHint"></div><span id="cardHint" class="sr-only">Toque no cartão para ver a resposta.</span>
     </div>
     <div class="done" id="doneBox" hidden></div>
   </section>
@@ -465,7 +465,7 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/core.js?v=20261218f"></script>
-<script src="js/app.js?v=20261218f"></script>
+<script src="js/core.js?v=20261218g"></script>
+<script src="js/app.js?v=20261218g"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ A versão segue MAIOR.MENOR.CORREÇÃO: MENOR sobe a cada leva de funções nova
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 1.19.1 | 18/12/2026 | Acessibilidade: contraste de texto ≥ 4,5:1 no claro e no escuro (axe sem erros), campos e barras nomeados |
 | 1.19.0 | 18/12/2026 | Ícones padronizados em todo o app (Tabler Icons, licença MIT em icons/TABLER-ICONS-LICENSE.txt) |
 | 1.18.4 | 18/12/2026 | Questões do zero: todo tema começa como novo; desempenho de 2026 opcional |
 | 1.18.3 | 18/12/2026 | Regra dos 80%: tema já estudado pula a revisão de 1 semana; tema novo mantém |

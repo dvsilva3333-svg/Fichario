@@ -760,3 +760,12 @@ details.bmore summary{cursor:pointer;font-size:15px;font-weight:700;color:var(--
 .overlay .box .body{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;min-height:0;flex:1 1 auto}
 .sheet .box{max-height:92vh;max-height:92dvh}
 .overlay{overscroll-behavior:contain;touch-action:pan-y}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* contraste (revisão de acessibilidade, 1.19.1): tons um pouco mais fortes para o texto passar de 4,5:1 */
+:root{--new:#0062CC;--easy:#0062CC;--lrn:#C50013;--again:#C50013;--hard:#BC3100;--rev:#1F7634;--good:#1F7634;--accent:#4B4BE0;--muted:#636367;--on-accent:#FFFFFF}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--new:#3398FF;--easy:#3398FF;--lrn:#FF5D54;--again:#FF5D54;--hard:#FF9F0A;--rev:#30D158;--good:#30D158;--accent:#9F9DFF;--muted:#B0B0B5;--on-accent:#15142B}}
+:root[data-theme="dark"]{--new:#3398FF;--easy:#3398FF;--lrn:#FF5D54;--again:#FF5D54;--hard:#FF9F0A;--rev:#30D158;--good:#30D158;--accent:#9F9DFF;--muted:#B0B0B5;--on-accent:#15142B}
+.grade small{opacity:1}
+.evotabs button[aria-checked="true"]{color:var(--on-accent)}
+.crchip{color:color-mix(in srgb,var(--c) 58%,var(--ink))}

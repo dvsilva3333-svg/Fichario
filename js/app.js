@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.19.0';
+const APP_VERSION = '1.19.1';
 const CHANGES = [
+  ['1.19.1', '18/12/2026', 'Revisão de acessibilidade: cores de texto com contraste certo no claro e no escuro, campos e barras com nome para leitor de tela'],
   ['1.19.0', '18/12/2026', 'Ícones novos e padronizados em todo o app (Tabler Icons)'],
   ['1.18.4', '18/12/2026', 'Cronograma: todo tema começa como novo nas questões; o desempenho de 2026 só conta se ligado nos ajustes'],
   ['1.18.3', '18/12/2026', 'Cronograma: com 80% ou mais no dever, tema já estudado pula a revisão de 1 semana (tema novo continua com ela)'],
@@ -1124,7 +1125,7 @@ function drawGame(){
   const hero = '<div class="hero" role="group" aria-label="Seu progresso no jogo">' +
     '<div class="ring' + (i.level > 999 ? ' big4' : i.level > 99 ? ' big' : '') + '" style="--p:' + i.pct + '"><b>' + i.level + '</b><small>nível</small></div>' +
     '<div class="hinfo"><div class="rank">Nível ' + i.level.toLocaleString('pt-BR') + '</div><div class="title">' + esc(i.rank) + (i.next ? ' · ' + esc(i.next[1]) + ' no nível ' + i.next[0] : '') + '</div>' +
-      '<div class="xpbar" role="progressbar" aria-valuemin="0" aria-valuemax="' + i.need + '" aria-valuenow="' + i.into + '"><i style="width:' + i.pct + '%"></i></div>' +
+      '<div class="xpbar" role="progressbar" aria-label="XP até o próximo nível" aria-valuemin="0" aria-valuemax="' + i.need + '" aria-valuenow="' + i.into + '"><i style="width:' + i.pct + '%"></i></div>' +
       '<div class="xpnum">' + Math.floor(i.into).toLocaleString('pt-BR') + ' / ' + i.need.toLocaleString('pt-BR') + ' XP · total ' + i.xp.toLocaleString('pt-BR') + '</div></div>' +
     '<div class="chips"><span class="chip' + (i.streak ? ' fire' : '') + '">' + FLAME + (i.streak ? i.streak + (i.streak === 1 ? ' dia seguido' : ' dias seguidos') : 'Comece sua sequência hoje') + '</span>' +
       '<span class="chip goal' + (i.goalPct >= 100 ? ' hit' : '') + '"><span class="gbar"><i style="width:' + i.goalPct + '%"></i></span>' + (i.goalPct >= 100 ? 'Meta do dia batida · ' + i.today.toLocaleString('pt-BR') + ' XP' : 'Hoje ' + i.today.toLocaleString('pt-BR') + ' / ' + i.goal.toLocaleString('pt-BR') + ' XP') + '</span></div></div>';
@@ -2956,7 +2957,7 @@ async function showSpecific(c, keepSide, kind){
   { const bs = bancasOf(c).filter(x => x.b); $('cardBanca').hidden = !bs.length; $('cardBanca').textContent = bs.map(bancaLabel).join(' · '); }
   $('cardState').textContent = S.mode === 'cram' ? 'Extra' : S.kind === 'n' ? 'Novo' : S.kind === 'l' ? 'Aprendendo' : 'Revisão';
   host.classList.toggle('revealed', side === 'a'); host.classList.remove('flip');
-  host.setAttribute('aria-label', side === 'q' ? 'Pergunta. Toque para ver a resposta.' : 'Resposta');
+  host.removeAttribute('aria-label'); $('cardHint').textContent = side === 'q' ? 'Pergunta. Toque no cartão para ver a resposta.' : 'Resposta.';
   if (side === 'q') S.mcqPick = null;
   await paintInto(shadow, side === 'q' ? S.html.q : S.html.a, c.pkg, nt.css);
   if (side === 'a') mcqMark();
@@ -2967,7 +2968,7 @@ function reveal(){
   if (!S.card || S.side !== 'q') return;
   S.side = 'a';
   host.classList.add('revealed'); void host.offsetWidth; host.classList.add('flip');
-  host.setAttribute('aria-label', 'Resposta');
+  host.removeAttribute('aria-label'); $('cardHint').textContent = 'Resposta.';
   paintInto(shadow, S.html.a, S.card.pkg, S.nt.css).then(() => {
     mcqMark();
     const ans = shadow.getElementById('answer');
@@ -3301,12 +3302,12 @@ function mountEditor(container, opts){
       '</div>' +
       '<div class="tpanel" data-role="tpanel" hidden></div>' +
     '</div>' +
-    (isNew ? '<div class="fld"><div class="lbl">Tipo de nota</div><select class="inp" data-role="nt" style="margin-top:0">' +
+    (isNew ? '<div class="fld"><div class="lbl">Tipo de nota</div><select class="inp" data-role="nt" aria-label="Tipo de nota" style="margin-top:0">' +
       ntOptions(pkg).map(o => '<option value="' + esc(o.id) + '"' + (o.id === d.mid ? ' selected' : '') + '>' + esc(o.nt.name) + (o.nt.kind === 1 ? ' (lacunas)' : '') + '</option>').join('') + '</select></div>' +
-      '<div class="fld"><div class="lbl">Baralho</div><select class="inp" data-role="deck" style="margin-top:0">' +
+      '<div class="fld"><div class="lbl">Baralho</div><select class="inp" data-role="deck" aria-label="Baralho" style="margin-top:0">' +
       deckOptions(pkg).map(o => '<option value="' + esc(o.id) + '"' + (o.id === d.did ? ' selected' : '') + '>' + esc(o.path) + '</option>').join('') + '</select></div>' : '') +
     '<div data-role="fields"></div>' +
-    '<div class="fld"><div class="lbl">Tags</div><input class="inp" data-role="tags" style="margin-top:0" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
+    '<div class="fld"><div class="lbl">Tags</div><input class="inp" data-role="tags" aria-label="Tags" style="margin-top:0" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
     '<div class="edfoot">' +
       '<button class="secondary" data-role="pv">Ver prévia</button>' +
       '<div class="preview" data-role="pvbox" hidden></div>' +
