@@ -54,6 +54,7 @@ vendor/                 bibliotecas, copiadas para cá (o app não depende de CD
 sw.js                   uso sem internet
 manifest.webmanifest    instalação como app
 icons/                  ícones
+.claude/skills/         skill "criador-de-aplicativos": cria apps novos neste mesmo padrão
 ```
 
 Não há etapa de build: os arquivos são servidos como estão.
