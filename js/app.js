@@ -207,8 +207,9 @@ const areaName = k => (AREAS.find(a => a[0] === k) || [k, k || 'Sem área'])[1];
 const areaShort = k => (AREAS.find(a => a[0] === k) || [k, '', k || 'Sem área'])[2];
 function areaFromText(t){ const n = norm(t || ''); if (!n) return ''; const a = AREAS.find(x => norm(x[1]) === n || norm(x[2]) === n || norm(x[0]) === n) || AREAS.find(x => n.includes(norm(x[2])) || norm(x[1]).includes(n)); return a ? a[0] : ''; }
 // Versão: MAIOR.MENOR.CORREÇÃO. MENOR sobe a cada leva de funções novas; CORREÇÃO, a cada ajuste.
-const APP_VERSION = '1.18.4';
+const APP_VERSION = '1.19.0';
 const CHANGES = [
+  ['1.19.0', '18/12/2026', 'Ícones novos e padronizados em todo o app (Tabler Icons)'],
   ['1.18.4', '18/12/2026', 'Cronograma: todo tema começa como novo nas questões; o desempenho de 2026 só conta se ligado nos ajustes'],
   ['1.18.3', '18/12/2026', 'Cronograma: com 80% ou mais no dever, tema já estudado pula a revisão de 1 semana (tema novo continua com ela)'],
   ['1.18.2', '18/12/2026', 'Cronograma: a semana pode começar em qualquer dia (ex.: sábado da aula do MEDCURSO)'],
@@ -361,7 +362,7 @@ function isCustomFolder(pkg, path){ const p = A.pkgs.get(pkg); const k = path.jo
 function expandedSet(pkg, tree){ if (!A.expanded[pkg]) A.expanded[pkg] = new Set((tree || deckTree(pkg)).filter(n => n.path.length === 1).map(n => n.path.join('\x1f'))); return A.expanded[pkg]; }
 function saveExpanded(pkg, set){ A.expanded[pkg] = set; Store.kvSet('expanded', Object.fromEntries(Object.entries(A.expanded).map(([k, v]) => [k, [...v]]))).catch(()=>{}); }
 function revealDeck(pkg, did){ const path = A.pkgs.get(pkg).decks[did]; if (!path) return; const ex = expandedSet(pkg); for (let i = 1; i < path.length; i++) ex.add(path.slice(0, i).join('\x1f')); saveExpanded(pkg, ex); }
-const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6l-6 6"/></svg>';
 function drawTree(pkg, tree){
   $('subtree').hidden = !tree.length; $('deckLegend').hidden = !tree.length;
   const keys = tree.map(n => n.path.join('\x1f'));
@@ -1356,7 +1357,7 @@ function drawFocus(){
   for (const [id, k] of [['fcWork','work'],['fcBrk','brk'],['fcLong','long']]) if (document.activeElement !== $(id)) $(id).value = F[k];
   const open = F.tasks.filter(x => !x.done), done = F.tasks.filter(x => x.done);
   const row = x => '<li class="task' + (x.done ? ' done' : '') + (x.id === F.cur && !x.done ? ' cur' : '') + '" data-id="' + x.id + '">' +
-    '<button class="tk" data-act="check" role="checkbox" aria-checked="' + (x.done ? 'true' : 'false') + '" aria-label="' + (x.done ? 'Reabrir' : 'Concluir') + ': ' + esc(x.text) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>' +
+    '<button class="tk" data-act="check" role="checkbox" aria-checked="' + (x.done ? 'true' : 'false') + '" aria-label="' + (x.done ? 'Reabrir' : 'Concluir') + ': ' + esc(x.text) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg></button>' +
     '<button class="tt" data-act="pick"' + (x.done ? ' disabled' : '') + '><span>' + esc(x.text) + '</span>' + (x.pomos ? '<small>' + x.pomos + (x.pomos === 1 ? ' ciclo' : ' ciclos') + '</small>' : '') + '</button>' +
     '<button class="tx" data-act="del" aria-label="Apagar tarefa: ' + esc(x.text) + '">×</button></li>';
   $('taskList').innerHTML = open.concat(done).map(row).join('') || '<li class="taskempty">Nenhuma tarefa. Escreva acima o que vai estudar agora.</li>';
@@ -1549,7 +1550,7 @@ const CR_REV = ['1 semana', '1 mês', '2 meses', '4 meses', '6 meses'];
 const CR_STEPS = [['aula', 'Aula'], ['apost', 'Apostila'], ['pre', 'Questões pré-aula'], ['pos', 'Dever de questões']];
 const CR_AREAS = { 'CLÍNICA': '#FF9500', 'CIRURGIA': '#34C759', 'GO': '#007AFF', 'PEDIATRIA': '#FF2D92', 'PREVENTIVA': '#AF52DE' };
 const CR_DEFQ = [15, 10, 10, 5, 5];
-const CR_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>';
+const CR_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12"/> <path d="M16 3v4"/> <path d="M8 3v4"/> <path d="M4 11h16"/> <path d="M7 14h.013"/> <path d="M10.01 14h.005"/> <path d="M13.01 14h.005"/> <path d="M16.015 14h.005"/> <path d="M13.015 17h.005"/> <path d="M7.01 17h.005"/> <path d="M10.01 17h.005"/></svg>';
 let CR = null;
 const CRV = { tab: 'hoje', open: new Set() };
 const saveCrono = () => Store.kvSet('crono', CR).catch(() => {});
@@ -1863,7 +1864,7 @@ function cronoHomeHtml(){
   if (P.deveres.length) parts.push(plural(P.deveres.length, 'dever', 'deveres'));
   if (P.revs.length) parts.push(plural(P.revs.length, 'revisão', 'revisões'));
   const sub = parts.length ? parts.join(' · ') + (P.nq ? ' · ' + P.nq + ' questões' : '') : 'Nada do cronograma para hoje ✓';
-  return '<ul class="decks acts" style="margin-top:10px"><li><button class="deckrow act" id="cronoToday"><span class="ic" style="background:#5856D6">' + CR_ICON + '</span><span class="nm"><b>Cronograma' + (P.wk >= 1 ? ' · semana ' + P.wk : '') + '</b><span>' + sub + '</span></span><span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></button></li></ul>';
+  return '<ul class="decks acts" style="margin-top:10px"><li><button class="deckrow act" id="cronoToday"><span class="ic" style="background:#5856D6">' + CR_ICON + '</span><span class="nm"><b>Cronograma' + (P.wk >= 1 ? ' · semana ' + P.wk : '') + '</b><span>' + sub + '</span></span><span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6l-6 6"/></svg></span></button></li></ul>';
 }
 $('homeList').addEventListener('click', e => { if (e.target.closest('#cronoToday')) { e.stopPropagation(); CRV.tab = 'hoje'; go('crono'); } }, true);
 
@@ -3264,9 +3265,9 @@ const paletteColors = i => PALETTES[i] && PALETTES[i][1] ? PALETTES[i][1] : COLO
 // Marca-texto: cores translúcidas, para o texto continuar legível no modo claro e no escuro.
 const HILITES = [['rgba(255, 212, 59, 0.45)','amarelo'],['rgba(105, 219, 124, 0.4)','verde'],['rgba(116, 192, 252, 0.42)','azul'],['rgba(250, 162, 193, 0.45)','rosa'],['rgba(255, 169, 77, 0.45)','laranja'],['rgba(177, 151, 252, 0.42)','lilás']];
 const ICO = {
-  hi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 4.5l4 4L11 17H7v-4z"/><path d="M13 7l4 4"/></svg>',
-  more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="18.5" cy="12" r="1.9"/></svg>',
-  none: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/></svg>'
+  hi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/> <path d="M12.5 5.5l4 4"/> <path d="M4.5 13.5l4 4"/> <path d="M21 15v4h-8l4 -4l4 0"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/> <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/> <path d="M18 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></svg>',
+  none: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.042 16.045a9 9 0 0 0 -12.087 -12.087m-2.318 1.677a9 9 0 1 0 12.725 12.73"/> <path d="M3 3l18 18"/></svg>'
 };
 let edSeq = 0;
 function ntOptions(pkg, kindPref){
